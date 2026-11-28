@@ -14,7 +14,7 @@ Upload a call recording, pick the sales and communication books to judge it by, 
 
 Built for someone with high standards:
 - **Essentials and Full report.** Essentials shows only what matters. The full report is one click away.
-- **"If you remember only this".** No more than 3 priorities, each with an exact line to try next time.
+- **In-depth analysis.** A long written debrief of the whole call, phase by phase.
 - Every point quotes the call **with a timestamp you can click to hear**. Quotes that can't be found word-for-word in the transcript are marked *paraphrased?*.
 - **"Don't overthink these"** and **"What this call can't tell you"** sections, so you don't over-correct.
 - Minor points are folded away and labelled "safe to ignore for now".
@@ -98,4 +98,5 @@ Then open http://localhost:3000. Without the cloud variables it saves to a local
 - **Re-analysing** a call with other books reuses the stored transcript, so it's quick.
 - **Free models** are sometimes busy. The app retries and falls back automatically. If an analysis still fails, press retry. Nothing that already finished is lost.
 - **Privacy.** Audio files have long, unguessable URLs in Vercel Blob. Reports and transcripts can only be reached after logging in. Deleting a call deletes its audio and reports.
-- **Books.** The library has 15 well-known titles, with each book's principles summarised as observable behaviours (`lib/books.ts`, easy to edit). You can also type any other book title.
+- **Books.** The library has 15 well-known titles. Each one is a playbook in `lib/books.ts`: the book's core idea, its vocabulary, and its named techniques, each with what it sounds like done well and done badly. The report grades every technique (applied, partly, missed or no chance) with the moment in the call and the line the book would have you say. You can also type any other book title; the AI then uses its own knowledge of that book.
+- **Filler words** are counted in English, French and Dutch.

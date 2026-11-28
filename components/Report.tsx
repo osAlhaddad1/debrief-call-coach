@@ -4,7 +4,7 @@ import ScoreRing from './ScoreRing';
 import { Bezel, Cover, Eyebrow, Icon } from './ui';
 import { computeMetrics } from '@/lib/metrics';
 import { fmtDate, fmtTime, parseTime } from '@/lib/format';
-import type { Analysis, Evidence, Segment, SkillScore } from '@/lib/types';
+import type { Analysis, Evidence, Segment, SkillScore, TechniqueCheck } from '@/lib/types';
 
 function Quote({ e, onSeek }: { e?: Evidence; onSeek?: (t: number) => void }) {
   if (!e || (!e.quote && !e.time)) return null;
@@ -85,6 +85,65 @@ function Prose({ text, onSeek }: { text: string; onSeek?: (t: number) => void })
   }
   flush();
   return <>{blocks}</>;
+}
+
+const VERDICT = {
+  applied: { label: 'Applied', cls: 'good' },
+  partly: { label: 'Partly', cls: 'warn' },
+  missed: { label: 'Missed', cls: 'bad' },
+  'n/a': { label: 'No chance', cls: '' },
+} as const;
+
+/** A book's techniques, one row each: verdict, what happened, the moment, and what to say instead. */
+function Techniques({ list, onSeek }: { list: TechniqueCheck[]; onSeek?: (t: number) => void }) {
+  const [showNA, setShowNA] = useState(false);
+  const shown = list.filter((t) => t.verdict !== 'n/a');
+  const na = list.filter((t) => t.verdict === 'n/a');
+  const counts = (['applied', 'partly', 'missed'] as const).map((v) => [v, list.filter((t) => t.verdict === v).length] as const);
+  return (
+    <div className="techs">
+      <div className="tech-counts">
+        {counts.map(([v, n]) => (
+          <span key={v} className={`chip ${VERDICT[v].cls}`}>
+            {n} {VERDICT[v].label.toLowerCase()}
+          </span>
+        ))}
+      </div>
+      {shown.map((t, i) => (
+        <div key={i} className="tech">
+          <div className="tech-head">
+            <span className={`chip ${VERDICT[t.verdict].cls}`}>{VERDICT[t.verdict].label}</span>
+            <b>{t.name}</b>
+          </div>
+          {t.comment && <p className="small muted">{t.comment}</p>}
+          <Quote e={t.evidence} onSeek={onSeek} />
+          {t.tryInstead && t.verdict !== 'applied' && (
+            <div className="say">
+              <b>What the book would have you say</b>
+              <span className="serif">{t.tryInstead}</span>
+            </div>
+          )}
+        </div>
+      ))}
+      {na.length > 0 && (
+        <div className="tech-na">
+          <button className="linkish small faint" onClick={() => setShowNA(!showNA)}>
+            {showNA ? 'Hide' : 'Show'} {na.length} technique{na.length > 1 ? 's' : ''} this call gave no chance to use
+          </button>
+          {showNA && (
+            <ul className="clean small faint" style={{ marginTop: 8 }}>
+              {na.map((t, i) => (
+                <li key={i}>
+                  <b>{t.name}</b>
+                  {t.comment ? `: ${t.comment}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function tone(score: number | null, max = 10) {
@@ -375,16 +434,21 @@ export default function Report({
                             <div className="tiny faint" style={{ textTransform: 'uppercase', letterSpacing: '0.16em' }}>alignment</div>
                           </div>
                         </div>
-                        <div className="grid grid-2" style={{ marginTop: 18 }}>
-                          <div>
-                            <span className="chip good">Applied well</span>
-                            <ul className="clean good">{b.appliedWell.map((x, j) => <li key={j}>{x}</li>)}</ul>
+                        {b.verdict && <p className="muted" style={{ marginTop: 14 }}>{b.verdict}</p>}
+                        {b.techniques && b.techniques.length > 0 ? (
+                          <Techniques list={b.techniques} onSeek={onSeek} />
+                        ) : (
+                          <div className="grid grid-2" style={{ marginTop: 18 }}>
+                            <div>
+                              <span className="chip good">Applied well</span>
+                              <ul className="clean good">{b.appliedWell.map((x, j) => <li key={j}>{x}</li>)}</ul>
+                            </div>
+                            <div>
+                              <span className="chip warn">Missed</span>
+                              <ul className="clean warn">{b.missed.map((x, j) => <li key={j}>{x}</li>)}</ul>
+                            </div>
                           </div>
-                          <div>
-                            <span className="chip warn">Missed</span>
-                            <ul className="clean warn">{b.missed.map((x, j) => <li key={j}>{x}</li>)}</ul>
-                          </div>
-                        </div>
+                        )}
                         {b.keyLesson && (
                           <div className="say">
                             <b>Key lesson for your next call</b>

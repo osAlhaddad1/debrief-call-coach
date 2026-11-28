@@ -78,10 +78,23 @@ export interface SkillScore {
   comment: string;
 }
 
+export interface TechniqueCheck {
+  name: string;
+  verdict: 'applied' | 'partly' | 'missed' | 'n/a';
+  comment: string;
+  evidence?: Evidence;
+  /** What the book would have you say instead (in the call's language). */
+  tryInstead?: string;
+}
+
 export interface BookLens {
   bookId: string;
   title: string;
   alignmentScore: number | null;
+  /** The book's central idea applied to this specific call. */
+  verdict?: string;
+  /** Technique-by-technique assessment (newer analyses). */
+  techniques?: TechniqueCheck[];
   appliedWell: string[];
   missed: string[];
   keyLesson: string;

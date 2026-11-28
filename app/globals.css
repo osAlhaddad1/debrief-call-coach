@@ -424,6 +424,15 @@ ul.clean.warn li::before { background: var(--amber); opacity: 1; }
 .calm .core { background: radial-gradient(120% 100% at 0% 0%, rgba(94, 234, 212, 0.12), transparent 60%), linear-gradient(180deg, var(--core-2), var(--core)); }
 
 .lens { display: grid; grid-template-columns: 110px 1fr; gap: 28px; }
+.lens > div { min-width: 0; }
+.techs { margin-top: 20px; }
+.tech-counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.tech { padding: 18px 0; border-top: 1px solid var(--line, rgba(255, 255, 255, 0.07)); }
+.tech-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.tech-head b { font-weight: 500; color: var(--text); }
+.tech .say { margin-top: 12px; padding: 12px 16px; font-size: 14px; }
+.tech-na { padding-top: 14px; border-top: 1px solid var(--line, rgba(255, 255, 255, 0.07)); }
+.linkish { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; font: inherit; }
 @media (max-width: 640px) { .lens { grid-template-columns: 1fr; } }
 
 .tabs { display: flex; gap: 10px; flex-wrap: wrap; }

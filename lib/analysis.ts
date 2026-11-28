@@ -1,4 +1,4 @@
-import { BOOKS } from './books';
+import { BOOKS, bookPlaybook } from './books';
 import { fmtTime, transcriptForPrompt } from './format';
 import { chat, extractJSON } from './openrouter';
 import type { AnalysisResult, BookRef, CallContext, Recording, Segment, Speaker } from './types';
@@ -60,18 +60,25 @@ JSON shape (all keys required):
   "confidence": "high|medium|low",
   "confidenceNote": "how reliable this assessment is given transcript quality/length",
   "topPriorities": [ {"title": "", "why": "", "howToFix": "", "trySaying": "exact words to use next time", "evidence": {"quote": "", "time": "mm:ss"}} ],   // exactly 1-3, most important first
-  "strengths": [ {"title": "", "detail": "", "principle": "book principle it reflects", "evidence": {"quote": "", "time": "mm:ss"}} ],   // 2-6
-  "mistakes": [ {"title": "", "severity": "critical|important|minor", "detail": "", "betterAlternative": "exact alternative line or action", "principle": "book principle", "evidence": {"quote": "", "time": "mm:ss"}} ],   // 0-8, most severe first
+  "strengths": [ {"title": "", "detail": "", "principle": "Book title — exact technique name", "evidence": {"quote": "", "time": "mm:ss"}} ],   // 2-6
+  "mistakes": [ {"title": "", "severity": "critical|important|minor", "detail": "", "betterAlternative": "exact alternative line or action", "principle": "Book title — exact technique name", "evidence": {"quote": "", "time": "mm:ss"}} ],   // 0-8, most severe first
   "salesSkills": [ {"skill": "", "score": number|null, "comment": "one sentence"} ],   // exactly these skills in this order: ${SALES_SKILLS.join(', ')}
   "communicationSkills": [ {"skill": "", "score": number|null, "comment": "one sentence"} ],   // exactly: ${COMMUNICATION_SKILLS.join(', ')}
-  "books": [ {"bookId": "", "title": "", "alignmentScore": number|null, "appliedWell": [""], "missed": [""], "keyLesson": "the single most useful lesson from this book for the next call"} ],   // one entry per book: ${books.map((b) => b.id).join(', ')}
+  "books": [ {
+      "bookId": "",
+      "title": "",
+      "alignmentScore": number|null,
+      "verdict": "3-4 sentences: how an expert on this book would judge the call, using the book's core argument and vocabulary (e.g. for SPIN: Implied vs Explicit Needs, Advance vs Continuation)",
+      "techniques": [ {"name": "exact technique name from the playbook", "verdict": "applied|partly|missed|n/a", "comment": "1-2 sentences: what happened, judged against what the book teaches", "evidence": {"quote": "", "time": "mm:ss"} | null, "tryInstead": "for partly/missed: the exact line the book would have you say at that moment, in the language of the call; empty for applied/n-a"} ],   // one entry for EVERY technique listed for this book, in the same order
+      "keyLesson": "the single most useful lesson from this book for the next call"
+  } ],   // one entry per book: ${books.map((b) => b.id).join(', ')}
   "moments": [ {"time": "mm:ss", "label": "", "type": "positive|negative|turning"} ],   // 3-8 key moments in chronological order
   "letGo": [""],   // 2-4 things that are fine / not worth worrying about
   "notAssessable": [""],   // things this call gives no evidence for
   "deepAnalysis": ""   // see below
 }
 
-"deepAnalysis" is the most important field: a thorough, flowing written analysis of the whole call, like a senior coach's detailed debrief letter. 800-1500 words. Use "## " headings for each phase of the call (e.g. ## Opening, ## Discovery, ## Presenting the offer, ## Objections, ## Closing, ## Overall communication, ## What to practise), with paragraphs underneath. Walk through the call chronologically, explain WHY each moment worked or didn't (the psychology behind it), connect it to the chosen books' principles by name, quote exact lines with [mm:ss] timestamps, and say what you would have done instead. It must add depth beyond the lists above, not repeat them. Use "\\n" for line breaks inside the JSON string. Plain text only (no markdown other than "## " headings, "- " bullets and **bold**).`;
+"deepAnalysis" is the most important field: a thorough, flowing written analysis of the whole call, like a senior coach's detailed debrief letter. 800-1500 words. Use "## " headings for each phase of the call (e.g. ## Opening, ## Discovery, ## Presenting the offer, ## Objections, ## Closing, ## Overall communication, ## What to practise), with paragraphs underneath. Walk through the call chronologically, explain WHY each moment worked or didn't (the psychology behind it), name the specific book techniques at play at each moment (e.g. "this was a Continuation, not an Advance, in SPIN terms", "a label in Voss's sense would have been…"), and where two books disagree on a moment, say so, quote exact lines with [mm:ss] timestamps, and say what you would have done instead. It must add depth beyond the lists above, not repeat them. Use "\\n" for line breaks inside the JSON string. Plain text only (no markdown other than "## " headings, "- " bullets and **bold**).`;
 }
 
 function contextBlock(ctx: CallContext) {
@@ -90,9 +97,9 @@ function booksBlock(books: BookRef[]) {
   return books
     .map((b) => {
       const lib = BOOKS.find((x) => x.id === b.id);
-      if (lib)
-        return `### ${lib.title} — ${lib.author} (bookId: ${lib.id})\n${lib.principles.map((p) => `- ${p}`).join('\n')}`;
-      return `### ${b.title} — ${b.author} (bookId: ${b.id})\n- Use your own knowledge of this book's core principles. If you don't know the book well, say so in keyLesson and set alignmentScore to null.`;
+      if (lib) return bookPlaybook(lib);
+      return `### ${b.title}${b.author ? ` by ${b.author}` : ''} — bookId: ${b.id}
+No playbook is stored for this book. From your own knowledge of THIS specific book, identify its central argument and its 5-7 most important NAMED techniques or concepts (use the book's own terminology, not generic sales advice) and assess each one. If you do not genuinely know this book, do not invent techniques: return an empty "techniques" list, set alignmentScore to null and say so in "verdict".`;
     })
     .join('\n\n');
 }
@@ -112,7 +119,13 @@ ${focus ? `\n## Specific focus requested\n${focus}\n` : ''}
 ## Books / frameworks to evaluate against
 ${booksBlock(books)}
 
-Ground your feedback in these books' principles (cite them in "principle"), but also give general sales and communication feedback.
+How to use the books:
+- Judge the call the way an expert on each book would: use the book's own vocabulary and named techniques from the playbook above, not generic sales advice.
+- In "books", assess EVERY technique listed for each book. "applied" = clearly done; "partly" = attempted or done inconsistently; "missed" = there was a clear moment where the book says to do it and it didn't happen; "n/a" = the call gave no opportunity (do not mark something "missed" just because it never came up).
+- Point to the exact moment (quote + time) for applied, partly and missed. For partly/missed, "tryInstead" is the concrete line the book would have you say at that moment, written in the language of the call and in the book's style.
+- alignmentScore reflects how well the call follows that book's method overall (same rubric as overallScore), weighting the book's most central techniques most heavily.
+- In strengths and mistakes, "principle" must name the book and the exact technique ("SPIN Selling — Implication questions"), or "General" if no book applies.
+- Also give general sales and communication feedback where the books don't cover something.
 
 ## Transcript
 ${labeled ? 'Speaker labels: YOU = the person being coached, THEM = the other party. Labels were auto-generated and may occasionally be wrong.' : 'Speakers are not labelled. Infer from content which lines belong to the person being coached (the one in the role described above).'}
@@ -127,14 +140,14 @@ ${schema(language, books)}`;
     { role: 'system' as const, content: SYSTEM },
     { role: 'user' as const, content: user },
   ];
-  let { content, model } = await chat({ messages, models, maxTokens: 14000 });
+  let { content, model } = await chat({ messages, models, maxTokens: 16000 });
   let parsed = extractJSON<AnalysisResult>(content);
 
   if (!parsed) {
     // One repair attempt.
     const repair = await chat({
       models,
-      maxTokens: 14000,
+      maxTokens: 16000,
       messages: [
         ...messages,
         { role: 'assistant', content: content.slice(0, 30000) },
@@ -226,12 +239,28 @@ function normalize(r: any, books: BookRef[], segments: Segment[]): AnalysisResul
     books: books.map((b, i) => {
       const got = arr<any>(r.books);
       const m = got.find((g) => g.bookId === b.id) || got[i] || {};
+      const verdicts = ['applied', 'partly', 'missed', 'n/a'];
+      const techniques = arr<any>(m.techniques)
+        .filter((t) => t && t.name)
+        .map((t) => {
+          const v = str(t.verdict).toLowerCase().replace(/^na$|^n\/a$|^not.*/, 'n/a');
+          return {
+            name: str(t.name),
+            verdict: (verdicts.includes(v) ? v : 'partly') as 'applied' | 'partly' | 'missed' | 'n/a',
+            comment: str(t.comment),
+            evidence: ev(t.evidence),
+            tryInstead: str(t.tryInstead) || undefined,
+          };
+        });
       return {
         bookId: b.id,
         title: b.title,
         alignmentScore: num(m.alignmentScore, 100),
-        appliedWell: arr<any>(m.appliedWell).map(str).filter(Boolean),
-        missed: arr<any>(m.missed).map(str).filter(Boolean),
+        verdict: str(m.verdict) || undefined,
+        techniques,
+        // Older shape, still filled so the summary views keep working.
+        appliedWell: arr<any>(m.appliedWell).map(str).filter(Boolean).concat(techniques.filter((t) => t.verdict === 'applied').map((t) => t.name)),
+        missed: arr<any>(m.missed).map(str).filter(Boolean).concat(techniques.filter((t) => t.verdict === 'missed').map((t) => t.name)),
         keyLesson: str(m.keyLesson),
       };
     }),
@@ -306,7 +335,19 @@ export function mockResult(books: BookRef[], segments: Segment[]): AnalysisResul
       ],
       salesSkills: SALES_SKILLS.map((s, i) => ({ skill: s, score: [8, 6, 5, 7, 4, 7, null, 4][i], comment: 'Demo comment.' })),
       communicationSkills: COMMUNICATION_SKILLS.map((s, i) => ({ skill: s, score: [7, 6, 6, 8, 7, 6][i], comment: 'Demo comment.' })),
-      books: books.map((b) => ({ bookId: b.id, alignmentScore: 58, appliedWell: ['Built rapport early', 'Explained benefits clearly'], missed: ['Did not quantify impact', 'No committed next step'], keyLesson: 'Let the buyer say the value out loud before you do.' })),
+      books: books.map((b) => ({
+        bookId: b.id,
+        alignmentScore: 58,
+        verdict: 'Demo verdict. The call found a real problem early but moved to the offer before the buyer had said, in their own words, why solving it mattered.',
+        techniques: (BOOKS.find((x) => x.id === b.id)?.techniques || []).map((t, i) => ({
+          name: t.name,
+          verdict: ['applied', 'missed', 'partly', 'n/a'][i % 4],
+          comment: 'Demo comment for this technique.',
+          evidence: i % 4 === 3 ? null : q(i + 1),
+          tryInstead: i % 4 === 1 || i % 4 === 2 ? 'Demo line to try instead.' : '',
+        })),
+        keyLesson: 'Let the buyer say the value out loud before you do.',
+      })),
       moments: [
         { time: q(0)?.time, label: 'Warm opening', type: 'positive' },
         { time: q(4)?.time, label: 'Pitch starts early', type: 'negative' },

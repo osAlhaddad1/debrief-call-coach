@@ -14,7 +14,17 @@ export interface CallMetrics {
   turns: number;
 }
 
-const FILLERS = ['um', 'uh', 'erm', 'ehm', 'you know', 'i mean', 'basically', 'literally', 'kind of', 'sort of', 'like i said', 'to be honest', 'actually'];
+// Filler words per language. Only unambiguous fillers: words like French "quoi" or
+// Dutch "dus" are also normal words, so counting them would inflate the number.
+const FILLERS = [
+  // English
+  'um', 'uh', 'erm', 'ehm', 'you know', 'i mean', 'basically', 'literally', 'kind of', 'sort of', 'like i said', 'to be honest', 'actually',
+  // French
+  'euh', 'heu', 'euhm', 'bah', 'ben', 'du coup', 'en fait', 'tu vois', 'vous voyez', 'disons', 'en gros', 'voilà',
+  // Dutch
+  'eh', 'ehh', 'uhm', 'uhh', 'nou', 'zeg maar', 'eigenlijk', 'weet je', 'snap je', 'als het ware', 'dus ja',
+];
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function computeMetrics(segments: Segment[]): CallMetrics {
   const dur = (s: Segment) => Math.max(0, s.end - s.start);
@@ -42,7 +52,8 @@ export function computeMetrics(segments: Segment[]): CallMetrics {
   const youText = ' ' + you.map((s) => s.text.toLowerCase()).join(' ') + ' ';
   const fillerCounts = FILLERS.map((f) => ({
     word: f,
-    count: (youText.match(new RegExp(`[\\s,.!?]${f.replace(' ', '\\s+')}[\\s,.!?]`, 'g')) || []).length,
+    // Lookarounds so back-to-back fillers ("euh, euh") are each counted.
+    count: (youText.match(new RegExp(`(?<=[\\s,.!?…;:'"«»-])${escapeRe(f).replace(/ /g, '\\s+')}(?=[\\s,.!?…;:'"«»-])`, 'g')) || []).length,
   })).filter((f) => f.count > 0);
   const fillerTotal = fillerCounts.reduce((a, f) => a + f.count, 0);
 
