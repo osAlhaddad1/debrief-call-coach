@@ -28,6 +28,11 @@ const SYSTEM = `You are an elite sales and communication coach. You review real 
 WHO YOU ARE COACHING
 A high-standards professional who is a perfectionist and tends to overthink. Therefore:
 - Be specific and evidence-based. Every strength and mistake must point to a moment in the transcript, quoted EXACTLY (copy the words, do not paraphrase) with its [mm:ss] timestamp. Never invent quotes.
+- QUOTE RULES (strict):
+  1. Quote only the telling part: one sentence or phrase, at most 20 words. Never paste a whole monologue; pick the words that prove the point (e.g. for a price given too early, quote just the price sentence).
+  2. Evidence for something the coached person did (strengths, mistakes, techniques, priorities) must be a line spoken by YOU, not by THEM. Quote THEM only when the point is about how the other person reacted, and then say so in the text.
+  3. The timestamp must be the [mm:ss] of the line the quote comes from.
+- Be precise about facts you can check: durations, counts and who said what. Use the transcript's timestamps (e.g. a monologue from [00:13] to [01:02] is 49 seconds, not two minutes).
 - Prioritise ruthlessly. Make crystal clear which 1–3 changes matter most. Do not bury the important behind the trivial.
 - Calibrate. Do not inflate or deflate. Use the rubric below and be consistent.
 - Explicitly tell them what is NOT worth worrying about ("letGo"), so they don't over-correct.
@@ -198,10 +203,53 @@ function makeVerifier(segments: Segment[]) {
   };
 }
 
+/** Which speaker said a quote: the segment sharing the most word pairs with it. */
+function makeSpeakerFinder(segments: Segment[]) {
+  const segBigrams = segments.map((s) => {
+    const w = normWords(s.text);
+    const set = new Set<string>();
+    for (let i = 0; i < w.length - 1; i++) set.add(w[i] + ' ' + w[i + 1]);
+    return set;
+  });
+  return (quote?: string): 'you' | 'them' | undefined => {
+    const q = normWords(quote || '');
+    if (q.length < 2) return undefined;
+    let best = -1;
+    let bestHits = 0;
+    segBigrams.forEach((set, i) => {
+      let hits = 0;
+      for (let j = 0; j < q.length - 1; j++) if (set.has(q[j] + ' ' + q[j + 1])) hits++;
+      if (hits > bestHits) [best, bestHits] = [i, hits];
+    });
+    if (best < 0 || bestHits / (q.length - 1) < 0.5) return undefined;
+    const sp = segments[best].speaker;
+    return sp === 'you' || sp === 'them' ? sp : undefined;
+  };
+}
+
+const MAX_QUOTE_WORDS = 30;
+/** Keep long quotes readable: the first sentence if it's short enough, else the first words. */
+function shortenQuote(q: string): { quote: string; trimmed: boolean } {
+  const words = q.trim().split(/\s+/);
+  if (words.length <= MAX_QUOTE_WORDS) return { quote: q.trim(), trimmed: false };
+  const firstSentence = q.trim().match(/^.+?[.!?…](?=\s|$)/)?.[0];
+  if (firstSentence && firstSentence.split(/\s+/).length <= MAX_QUOTE_WORDS) return { quote: firstSentence + ' …', trimmed: true };
+  return { quote: words.slice(0, 20).join(' ') + ' …', trimmed: true };
+}
+
 function normalize(r: any, books: BookRef[], segments: Segment[]): AnalysisResult {
   const verify = makeVerifier(segments);
-  const ev = (e: any) =>
-    e && (e.quote || e.time) ? { quote: str(e.quote), time: str(e.time), verified: verify(e.quote) } : undefined;
+  const speakerOf = makeSpeakerFinder(segments);
+  const labeled = segments.some((s) => s.speaker === 'you') && segments.some((s) => s.speaker === 'them');
+  const ev = (e: any) => {
+    if (!e || (!e.quote && !e.time)) return undefined;
+    const full = str(e.quote);
+    // Verify and attribute the full quote, then shorten it for display.
+    const verified = verify(full);
+    const speaker = labeled ? speakerOf(full) : undefined;
+    const { quote, trimmed } = shortenQuote(full);
+    return { quote, time: str(e.time), verified, speaker, trimmed: trimmed || undefined };
+  };
   const skills = (list: any, names: string[]) => {
     const got = arr<any>(list);
     return names.map((name, i) => {

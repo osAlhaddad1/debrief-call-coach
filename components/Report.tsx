@@ -6,9 +6,18 @@ import { computeMetrics } from '@/lib/metrics';
 import { fmtDate, fmtTime, parseTime } from '@/lib/format';
 import type { Analysis, Evidence, Segment, SkillScore, TechniqueCheck } from '@/lib/types';
 
+/** Older reports were saved before quotes were shortened, so shorten at display time too. */
+function displayQuote(q: string) {
+  const words = q.trim().split(/\s+/);
+  if (words.length <= 30) return q;
+  const first = q.trim().match(/^.+?[.!?…](?=\s|$)/)?.[0];
+  return first && first.split(/\s+/).length <= 30 ? first + ' …' : words.slice(0, 20).join(' ') + ' …';
+}
+
 function Quote({ e, onSeek }: { e?: Evidence; onSeek?: (t: number) => void }) {
   if (!e || (!e.quote && !e.time)) return null;
   const t = parseTime(e.time);
+  const quote = e.quote ? displayQuote(e.quote) : '';
   return (
     <div className="quote">
       {t != null && (
@@ -17,7 +26,16 @@ function Quote({ e, onSeek }: { e?: Evidence; onSeek?: (t: number) => void }) {
         </button>
       )}
       <div>
-        {e.quote && <q>{e.quote}</q>}
+        {e.speaker === 'them' && (
+          <span
+            className="chip"
+            style={{ marginRight: 8, fontSize: 10.5, verticalAlign: 'middle' }}
+            title="This line was said by the other person, not by you."
+          >
+            their line
+          </span>
+        )}
+        {quote && <q>{quote}</q>}
         {e.quote && e.verified === false && (
           <span
             className="chip warn"

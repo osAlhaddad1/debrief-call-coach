@@ -46,6 +46,10 @@ export interface Evidence {
   quote?: string;
   time?: string;
   verified?: boolean;
+  /** Who said the quoted line, when it could be matched to the transcript. */
+  speaker?: 'you' | 'them';
+  /** The AI's quote was longer than allowed and was shortened. */
+  trimmed?: boolean;
 }
 
 export interface Priority {
