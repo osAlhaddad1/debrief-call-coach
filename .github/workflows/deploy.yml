@@ -61,12 +61,8 @@ jobs:
       - name: Install Vercel CLI
         if: steps.check.outputs.ready == 'true'
         run: npm install --global vercel@latest
-      - name: Pull Vercel environment
-        if: steps.check.outputs.ready == 'true'
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-      - name: Build
-        if: steps.check.outputs.ready == 'true'
-        run: vercel build --prod --token="$VERCEL_TOKEN"
+      # Built on Vercel (not --prebuilt): sensitive env vars like APP_PASSWORD
+      # are never handed to outside builds, so a prebuilt deploy would lack them.
       - name: Deploy
         if: steps.check.outputs.ready == 'true'
-        run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+        run: vercel deploy --prod --yes --token="$VERCEL_TOKEN"
