@@ -93,7 +93,8 @@ npm run dev
 Then open http://localhost:3000. Without the cloud variables it saves to a local `.data` folder. Put your variables in `.env.local` (see `.env.example`). Set `MOCK_AI=1` to try the full flow with fake data and no keys.
 
 ## Good to know
-- **Any length of call.** Long files are split into pieces in the browser before transcription.
+- **Any length of call.** Long files are split into pieces in the browser before transcription. M4A/MP4 recordings (e.g. from phones) are decoded 100 seconds at a time, so even a 3-hour call uses little memory.
+- **Very long calls.** Groq's free plan transcribes about 2 hours of audio per hour. Past that, the app pauses with a countdown and carries on by itself; keep the tab open. If something fails, retry continues from the last finished piece.
 - **Speakers.** Whisper doesn't know who is talking, so the AI guesses YOU and THEM. Open **Transcript** on a call, click a label to fix it, then re-run the analysis.
 - **Re-analysing** a call with other books reuses the stored transcript, so it's quick.
 - **Free models** are sometimes busy. The app retries and falls back automatically. If an analysis still fails, press retry. Nothing that already finished is lost.

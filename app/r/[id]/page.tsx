@@ -6,7 +6,7 @@ import ContextFields from '@/components/ContextFields';
 import Report from '@/components/Report';
 import Transcript from '@/components/Transcript';
 import { Bezel, Cover, Eyebrow, Icon, NubButton } from '@/components/ui';
-import { api } from '@/lib/client';
+import { api, detectSpeakers } from '@/lib/client';
 import { fmtDate, fmtDuration, fmtTime, scoreTone } from '@/lib/format';
 import type { Analysis, Recording, Speaker } from '@/lib/types';
 
@@ -115,8 +115,8 @@ function RecordingView() {
   async function redetect() {
     setBusy('detect');
     try {
-      const r = await api<{ segments: Recording['segments'] }>(`/api/recordings/${id}/speakers`, { method: 'POST' });
-      setRec((p) => (p ? { ...p, segments: r.segments } : p));
+      const segments = await detectSpeakers(id);
+      setRec((p) => (p ? { ...p, segments } : p));
       setDirty(false);
     } catch (e: any) {
       alert(e.message);

@@ -5,7 +5,7 @@ import BookPicker, { BookSelection } from '@/components/BookPicker';
 import ContextFields from '@/components/ContextFields';
 import SetupNotice, { useConfig } from '@/components/SetupNotice';
 import { Bezel, Eyebrow, Icon, NubButton } from '@/components/ui';
-import { api, audioDuration, parsePastedTranscript, transcribeFile, uploadAudio } from '@/lib/client';
+import { api, audioDuration, detectSpeakers, parsePastedTranscript, transcribeFile, uploadAudio, type TranscribeCache } from '@/lib/client';
 import { fmtDuration } from '@/lib/format';
 import type { Analysis, CallContext, Recording, Segment, Settings } from '@/lib/types';
 
@@ -48,7 +48,7 @@ export default function NewAnalysis() {
     analyze: { status: 'idle' },
   });
   const [failed, setFailed] = useState('');
-  const work = useRef<{ id?: string; audioUrl?: string | null; segments?: Segment[]; duration?: number; saved?: boolean; labeled?: boolean }>({});
+  const work = useRef<{ pieces?: TranscribeCache; speakersFrom?: number; id?: string; audioUrl?: string | null; segments?: Segment[]; duration?: number; saved?: boolean; labeled?: boolean }>({});
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -67,6 +67,7 @@ export default function NewAnalysis() {
     setFileDur(await audioDuration(f));
   }
 
+  const fmtWait = (sec: number) => (sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} min` : `${sec} s`);
   const set = (k: StepKey, s: StepState) => setSteps((p) => ({ ...p, [k]: s }));
   const ready1 = mode === 'audio' ? !!file : pasted.trim().length > 40;
   const ready2 = books.bookIds.length + books.customBooks.length > 0;
@@ -100,11 +101,26 @@ export default function NewAnalysis() {
         if (!w.segments) {
           current = 'transcribe';
           set('transcribe', { status: 'run', detail: 'Preparing audio…' });
+          w.pieces = w.pieces || {};
+          let prog = { d: 0, t: 1 };
+          const partLabel = () => (prog.t > 1 ? `Part ${Math.min(prog.d + 1, prog.t)} of ${prog.t}` : 'Listening…');
           tasks.push(
             transcribeFile(file, {
               language: lang,
               prompt: [ctx.product, ctx.otherParty].filter(Boolean).join('. '),
-              onProgress: (d, t) => set('transcribe', { status: 'run', pct: Math.round((d / t) * 100), detail: t > 1 ? `Part ${Math.min(d + 1, t)} of ${t}` : 'Listening…' }),
+              cache: w.pieces,
+              onProgress: (d, t) => {
+                prog = { d, t };
+                set('transcribe', { status: 'run', pct: Math.round((d / t) * 100), detail: partLabel() });
+              },
+              onWait: (sec) =>
+                set('transcribe', {
+                  status: 'run',
+                  pct: Math.round((prog.d / prog.t) * 100),
+                  detail: sec
+                    ? `${partLabel()} · Groq's free plan allows about 2 hours of audio per hour, so it's pausing for ${fmtWait(sec)}. It carries on by itself. Keep this tab open.`
+                    : partLabel(),
+                }),
             }).then((r) => {
               w.segments = r.segments;
               w.duration = fileDur || r.duration;
@@ -136,7 +152,7 @@ export default function NewAnalysis() {
       if (!w.labeled) {
         set('speakers', { status: 'run', detail: 'Working out who is you and who is them…' });
         try {
-          await api(`/api/recordings/${w.id}/speakers`, { method: 'POST' });
+          await detectSpeakers(w.id!, (d, t) => set('speakers', { status: 'run', pct: Math.round((d / t) * 100), detail: `${d} of ${t} lines done…` }));
           set('speakers', { status: 'ok', detail: 'You can correct any line later in the transcript.' });
         } catch (e: any) {
           set('speakers', { status: 'err', detail: `Skipped (${e.message}). The analysis will infer speakers itself.` });
@@ -224,6 +240,12 @@ export default function NewAnalysis() {
                       <p className="faint small" style={{ marginTop: 6 }}>
                         <span className="mono">{(file.size / 1024 / 1024).toFixed(1)} MB</span> · {fmtDuration(fileDur)} · click to replace
                       </p>
+                      {fileDur > 6600 && (
+                        <p className="faint small" style={{ marginTop: 10, maxWidth: 420, marginInline: 'auto' }}>
+                          Long call. Groq&apos;s free plan transcribes about 2 hours of audio per hour, so this takes roughly{' '}
+                          {Math.round(fileDur / 1000 + Math.max(0, (fileDur - 7200) / 120))} minutes. Keep the tab open; it pauses and carries on by itself.
+                        </p>
+                      )}
                     </>
                   ) : (
                     <>

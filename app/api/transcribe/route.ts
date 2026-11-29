@@ -37,8 +37,11 @@ export async function POST(req: NextRequest) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const msg = data?.error?.message || `Transcription failed (${res.status})`;
+      // Groq says e.g. "Please try again in 12m3.5s" — more precise than the header.
+      const m = msg.match(/try again in\s+(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d.]+)s)?/i);
+      const fromMsg = m ? Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0) : 0;
       return Response.json(
-        { error: msg, retryAfter: Number(res.headers.get('retry-after')) || null },
+        { error: msg, retryAfter: fromMsg || Number(res.headers.get('retry-after')) || null },
         { status: res.status },
       );
     }

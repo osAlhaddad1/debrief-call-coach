@@ -46,7 +46,11 @@ export async function POST(req: NextRequest) {
         books,
         focus,
         language,
-        models: await resolveModels(b.model || settings.model),
+        // Long calls need a big context window: transcript (~3.5 chars per token) + books + 16k reply.
+        models: await resolveModels(
+          b.model || settings.model,
+          Math.ceil(rec.segments.reduce((n, s) => n + s.text.length + 12, 0) / 3.2) + 30000,
+        ),
       }));
     }
 

@@ -327,10 +327,22 @@ function normalize(r: any, books: BookRef[], segments: Segment[]): AnalysisResul
 /*  Speaker labelling                                                  */
 /* ------------------------------------------------------------------ */
 
-export async function labelSpeakers(segments: Segment[], ctx: CallContext, models: string[]): Promise<Speaker[]> {
-  const out: Speaker[] = [];
+/**
+ * Labels segments from `from` onwards, in chunks, until `deadline` (ms timestamp) is near.
+ * Returns the full label list (earlier labels taken from the segments) and where to continue,
+ * so a long call takes several requests and none runs into the server time limit.
+ */
+export async function labelSpeakers(
+  segments: Segment[],
+  ctx: CallContext,
+  models: string[],
+  opts: { from?: number; deadline?: number } = {},
+): Promise<{ labels: Speaker[]; next: number | null }> {
+  const from = opts.from || 0;
+  const out: Speaker[] = segments.slice(0, from).map((s) => s.speaker);
   const CHUNK = 250;
-  for (let i = 0; i < segments.length; i += CHUNK) {
+  for (let i = from; i < segments.length; i += CHUNK) {
+    if (i > from && opts.deadline && Date.now() > opts.deadline) return { labels: out, next: i };
     const part = segments.slice(i, i + CHUNK);
     const prev = out.slice(-6).map((s, j) => `${s === 'you' ? 'Y' : 'T'}: ${segments[i - 6 + j]?.text}`).join('\n');
     const prompt = `A call was transcribed into numbered segments without speaker names. Label each segment as "Y" (the person being coached — ${ctx.role || 'the salesperson / the one who initiated or leads the call'}${ctx.product ? `, who offers: ${ctx.product}` : ''}) or "T" (the other party${ctx.otherParty ? `: ${ctx.otherParty}` : ''}).
@@ -347,7 +359,7 @@ Return ONLY JSON: {"labels": ["Y" or "T", ...]} with exactly ${part.length} labe
       out.push(l.startsWith('Y') ? 'you' : l.startsWith('T') ? 'them' : '?');
     });
   }
-  return out;
+  return { labels: out, next: null };
 }
 
 /* ------------------------------------------------------------------ */

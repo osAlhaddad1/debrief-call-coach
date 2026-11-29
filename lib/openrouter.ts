@@ -40,8 +40,11 @@ export async function listFreeModels(): Promise<FreeModel[]> {
   return models;
 }
 
-/** Primary model + fallbacks. OpenRouter tries them in order if one is down or rate-limited. */
-export async function resolveModels(preferred?: string): Promise<string[]> {
+/**
+ * Primary model + fallbacks. OpenRouter tries them in order if one is down or rate-limited.
+ * `minContext` (tokens) skips models whose context window can't hold a long transcript.
+ */
+export async function resolveModels(preferred?: string, minContext = 0): Promise<string[]> {
   const forced = preferred && preferred !== 'auto' ? preferred : process.env.OPENROUTER_MODEL;
   let free: FreeModel[] = [];
   try {
@@ -49,7 +52,8 @@ export async function resolveModels(preferred?: string): Promise<string[]> {
   } catch {
     /* fall through */
   }
-  const ids = free.map((m) => m.id).filter((id) => id !== ROUTER);
+  const fits = free.filter((m) => m.context >= minContext);
+  const ids = (fits.length ? fits : [...free].sort((a, b) => b.context - a.context)).map((m) => m.id).filter((id) => id !== ROUTER);
   // Up to 2 specific models, then OpenRouter's own free router as the last safety net.
   const unique = Array.from(new Set([forced, ...ids].filter(Boolean) as string[])).slice(0, 2);
   if (free.some((m) => m.id === ROUTER) || !unique.length) unique.push(ROUTER);
