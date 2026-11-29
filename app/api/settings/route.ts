@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { fail, ok } from '@/lib/api';
-import { listFreeModels } from '@/lib/openrouter';
+import { estimateCost, listModels } from '@/lib/openrouter';
 import { getSettings, saveSettings } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -10,13 +10,28 @@ export async function GET(req: NextRequest) {
     const settings = await getSettings();
     if (req.nextUrl.searchParams.get('models') !== '1') return ok({ settings });
     let models: any[] = [];
+    let paid: any[] = [];
     let modelsError = '';
     try {
-      models = await listFreeModels();
+      const all = await listModels();
+      models = all.free;
+      paid = all.paid.map((m) => ({ id: m.id, name: m.name, context: m.context, recommended: m.recommended, costPerHour: estimateCost(m, 60) }));
     } catch (e) {
       modelsError = (e as Error).message;
     }
-    return ok({ settings, models, modelsError, envModel: process.env.OPENROUTER_MODEL || '' });
+    // Remaining OpenRouter credit (only meaningful once credit has been bought).
+    let credit: number | null = null;
+    try {
+      const key = process.env.OPENROUTER_API_KEY;
+      if (key) {
+        const r = await fetch('https://openrouter.ai/api/v1/credits', { headers: { Authorization: `Bearer ${key}` }, cache: 'no-store' });
+        const d = await r.json();
+        if (r.ok && d?.data) credit = Number(d.data.total_credits) - Number(d.data.total_usage);
+      }
+    } catch {
+      /* not critical */
+    }
+    return ok({ settings, models, paid, credit, modelsError, envModel: process.env.OPENROUTER_MODEL || '' });
   } catch (e) {
     return fail(e);
   }

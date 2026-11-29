@@ -115,7 +115,7 @@ export async function runAnalysis(opts: {
   focus?: string;
   language: string;
   models: string[];
-}): Promise<{ result: AnalysisResult; model: string }> {
+}): Promise<{ result: AnalysisResult; model: string; cost: number }> {
   const { rec, books, focus, language, models } = opts;
   const labeled = rec.segments.some((s) => s.speaker === 'you');
   const user = `## Context about the call
@@ -145,7 +145,7 @@ ${schema(language, books)}`;
     { role: 'system' as const, content: SYSTEM },
     { role: 'user' as const, content: user },
   ];
-  let { content, model } = await chat({ messages, models, maxTokens: 16000 });
+  let { content, model, cost } = await chat({ messages, models, maxTokens: 16000 });
   let parsed = extractJSON<AnalysisResult>(content);
 
   if (!parsed) {
@@ -161,10 +161,11 @@ ${schema(language, books)}`;
     });
     parsed = extractJSON<AnalysisResult>(repair.content);
     model = repair.model;
+    cost += repair.cost;
   }
   if (!parsed) throw new Error('The AI returned an unreadable answer. Please retry (free models are occasionally flaky) or choose another model in Settings.');
 
-  return { result: normalize(parsed, books, rec.segments), model };
+  return { result: normalize(parsed, books, rec.segments), model, cost };
 }
 
 /* ------------------------------------------------------------------ */

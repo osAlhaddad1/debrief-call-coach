@@ -22,6 +22,8 @@ export default function SettingsPage() {
   const cfg = useConfig();
   const [s, setS] = useState<Settings | null>(null);
   const [models, setModels] = useState<{ id: string; name: string; context: number }[]>([]);
+  const [paid, setPaid] = useState<{ id: string; name: string; context: number; recommended?: 'quality' | 'value'; costPerHour: number }[]>([]);
+  const [credit, setCredit] = useState<number | null>(null);
   const [modelsError, setModelsError] = useState('');
   const [envModel, setEnvModel] = useState('');
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -32,6 +34,8 @@ export default function SettingsPage() {
       .then((d) => {
         setS(d.settings);
         setModels(d.models || []);
+        setPaid(d.paid || []);
+        setCredit(typeof d.credit === 'number' ? d.credit : null);
         setModelsError(d.modelsError || '');
         setEnvModel(d.envModel || '');
       })
@@ -49,6 +53,9 @@ export default function SettingsPage() {
       setState('idle');
     }
   }
+
+  const chosenPaid = s ? paid.find((m) => m.id === s.model) : undefined;
+  const fmtCost = (usd: number) => (usd < 0.01 ? 'under $0.01' : `about $${usd < 1 ? usd.toFixed(2) : usd.toFixed(1)}`);
 
   const Status = ({ ok, label }: { ok: boolean; label: string }) => (
     <div className="spread" style={{ boxShadow: 'inset 0 -1px 0 var(--hair)', padding: '14px 0' }}>
@@ -82,19 +89,50 @@ export default function SettingsPage() {
             <h3 className="h3" style={{ marginBottom: 18 }}>AI</h3>
             <div className="grid grid-2">
               <label className="field" style={{ gridColumn: '1 / -1' }}>
-                <span>Analysis model (free models on OpenRouter)</span>
+                <span>Analysis model</span>
                 <select className="input" value={s.model} onChange={(e) => setS({ ...s, model: e.target.value })}>
-                  <option value="auto">Automatic — best available free model, with fallbacks{envModel ? ` (server default: ${envModel})` : ''}</option>
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} · {Math.round(m.context / 1000)}k context
-                    </option>
-                  ))}
-                  {s.model !== 'auto' && !models.some((m) => m.id === s.model) && <option value={s.model}>{s.model}</option>}
+                  <option value="auto">Free · automatic — best available free model, with fallbacks{envModel ? ` (server default: ${envModel})` : ''}</option>
+                  {paid.some((m) => m.recommended) && (
+                    <optgroup label="Paid · recommended (faster, more reliable, handles long calls)">
+                      {paid
+                        .filter((m) => m.recommended)
+                        .sort((a, b) => (a.recommended === b.recommended ? b.costPerHour - a.costPerHour : a.recommended === 'quality' ? -1 : 1))
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} · {m.recommended === 'quality' ? 'top quality' : 'good value'} · {fmtCost(m.costPerHour)} per 1-hour call
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="Free">
+                    {models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} · {Math.round(m.context / 1000)}k context
+                      </option>
+                    ))}
+                  </optgroup>
+                  {paid.some((m) => !m.recommended) && (
+                    <optgroup label="Paid · all other models">
+                      {paid
+                        .filter((m) => !m.recommended)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} · {fmtCost(m.costPerHour)} per 1-hour call
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                  {s.model !== 'auto' && !models.some((m) => m.id === s.model) && !paid.some((m) => m.id === s.model) && <option value={s.model}>{s.model}</option>}
                 </select>
                 <small>
                   {modelsError ||
-                    'Automatic is recommended: if one free model is busy, the next one is used. Larger models give more nuanced feedback.'}
+                    (chosenPaid
+                      ? <>Paid: {fmtCost(chosenPaid.costPerHour)} per 1-hour call (estimate; the exact cost is shown on each report), charged to your OpenRouter credit.{' '}
+                          {credit != null && credit > 0
+                            ? <>Credit left: <b>${credit.toFixed(2)}</b>.</>
+                            : <>Add credit first at <a href="https://openrouter.ai/settings/credits" target="_blank" rel="noreferrer">openrouter.ai/settings/credits</a>.</>}
+                        </>
+                      : 'Free costs nothing but models can be busy or slow, and very long calls may time out. A paid model fixes that for a few cents per call.')}
                 </small>
               </label>
               <label className="field">

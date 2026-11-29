@@ -135,6 +135,8 @@ export interface Analysis {
   recordingId: string;
   createdAt: number;
   model: string;
+  /** What the analysis cost on OpenRouter, in USD (0 for free models). */
+  cost?: number;
   books: BookRef[];
   focus?: string;
   reportLanguage?: string;

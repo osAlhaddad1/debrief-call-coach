@@ -161,7 +161,7 @@ export default function NewAnalysis() {
       } else set('speakers', { status: 'ok', detail: 'Taken from your transcript' });
 
       current = 'analyze';
-      set('analyze', { status: 'run', detail: 'Free models usually take 30–120 seconds. Hang tight.' });
+      set('analyze', { status: 'run', detail: 'Usually 30–120 seconds. Hang tight.' });
       const a = await api<Analysis>('/api/analyze', { body: { recordingId: w.id, ...books, focus } });
       set('analyze', { status: 'ok' });
       router.push(`/r/${w.id}?a=${a.id}`);

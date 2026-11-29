@@ -282,6 +282,7 @@ export default function Report({
           </div>
           <div className="tiny faint" style={{ marginTop: 'auto' }}>
             {analysis.books.map((b) => b.title).join(' · ')} — {fmtDate(analysis.createdAt)} · <span className="mono">{analysis.model}</span>
+            {analysis.cost ? <> · <span className="mono">${analysis.cost < 0.01 ? analysis.cost.toFixed(4) : analysis.cost.toFixed(2)}</span></> : null}
             {r.confidenceNote ? ` · ${r.confidenceNote}` : ''}
             {analysis.focus ? ` · Focus: ${analysis.focus}` : ''}
           </div>

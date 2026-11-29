@@ -36,12 +36,13 @@ export async function POST(req: NextRequest) {
     const focus = b.focus ? String(b.focus).slice(0, 600) : undefined;
 
     let result, model;
+    let cost = 0;
     if (isMock()) {
       await new Promise((r) => setTimeout(r, 1500));
       result = mockResult(books, rec.segments);
       model = 'mock/demo';
     } else {
-      ({ result, model } = await runAnalysis({
+      ({ result, model, cost } = await runAnalysis({
         rec,
         books,
         focus,
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
       recordingId: rec.id,
       createdAt: Date.now(),
       model,
+      cost: cost || undefined,
       books,
       focus,
       reportLanguage: language,

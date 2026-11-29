@@ -387,7 +387,7 @@ function NewAnalysisModal({
               <p className="h3" style={{ marginTop: 22 }}>
                 Reading the call through your books… <span className="mono faint">{secs}s</span>
               </p>
-              <p className="small faint" style={{ marginTop: 6 }}>Free models usually take 30–120 seconds.</p>
+              <p className="small faint" style={{ marginTop: 6 }}>Usually takes 30–120 seconds.</p>
             </div>
           ) : (
             <>

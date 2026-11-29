@@ -1,4 +1,4 @@
-// OpenRouter client restricted to FREE models.
+// OpenRouter client. Free models by default; paid models when chosen in Settings.
 
 export interface FreeModel {
   id: string;
@@ -6,7 +6,32 @@ export interface FreeModel {
   context: number;
 }
 
-let cache: { at: number; models: FreeModel[] } | null = null;
+export interface PaidModel extends FreeModel {
+  /** USD per token. */
+  promptPrice: number;
+  completionPrice: number;
+  created: number;
+  recommended?: 'quality' | 'value';
+}
+
+let cache: { at: number; models: FreeModel[]; paid: PaidModel[] } | null = null;
+
+/** Paid model families worth suggesting; the newest live model of each family is picked. */
+const RECOMMENDED: { re: RegExp; tier: 'quality' | 'value' }[] = [
+  { re: /^anthropic\/claude-sonnet-[\d.-]+$|^anthropic\/claude-[\d.]+-sonnet$/, tier: 'quality' },
+  { re: /^openai\/gpt-5(\.\d+)?$/, tier: 'quality' },
+  { re: /^google\/gemini-[\d.]+-pro(-preview)?$/, tier: 'quality' },
+  { re: /^google\/gemini-[\d.]+-flash$/, tier: 'value' },
+  { re: /^deepseek\/deepseek-(v[\d.]+(-flash)?|chat)$/, tier: 'value' },
+  { re: /^openai\/gpt-5(\.\d+)?-mini$/, tier: 'value' },
+];
+
+export const isPaidModel = (id?: string) => !!id && id !== 'auto' && id !== 'openrouter/free' && !id.endsWith(':free');
+
+/** Rough cost of analysing a call of `minutes` length: transcript + books/instructions in, ~10k tokens out. */
+export function estimateCost(m: Pick<PaidModel, 'promptPrice' | 'completionPrice'>, minutes = 60) {
+  return (minutes * 330 + 14000) * m.promptPrice + 10000 * m.completionPrice;
+}
 
 // Strong general-purpose families get a boost; small/fast variants get pushed down.
 const FAMILIES = /deepseek|qwen|gpt-oss|llama|gemini|gemma|kimi|glm|mistral|nemotron|claude|grok/i;
@@ -22,7 +47,11 @@ function modelScore(id: string) {
 }
 
 export async function listFreeModels(): Promise<FreeModel[]> {
-  if (cache && Date.now() - cache.at < 3_600_000) return cache.models;
+  return (await listModels()).free;
+}
+
+export async function listModels(): Promise<{ free: FreeModel[]; paid: PaidModel[] }> {
+  if (cache && Date.now() - cache.at < 3_600_000) return { free: cache.models, paid: cache.paid };
   const res = await fetch('https://openrouter.ai/api/v1/models', { cache: 'no-store' });
   if (!res.ok) throw new Error(`Could not load model list from OpenRouter (${res.status})`);
   const data = await res.json();
@@ -36,8 +65,31 @@ export async function listFreeModels(): Promise<FreeModel[]> {
     .map((m: any) => ({ id: m.id, name: m.name || m.id, context: m.context_length || 0 }));
 
   models.sort((a, b) => (a.id === ROUTER ? 1 : b.id === ROUTER ? -1 : modelScore(b.id) - modelScore(a.id) || b.context - a.context));
-  cache = { at: Date.now(), models };
-  return models;
+
+  const paid: PaidModel[] = (data.data || [])
+    .filter((m: any) => {
+      const out: string[] | undefined = m.architecture?.output_modalities;
+      const textOnly = !out || (out.includes('text') && !out.some((o) => o === 'audio' || o === 'image'));
+      const p = Number(m.pricing?.prompt);
+      const c = Number(m.pricing?.completion);
+      return isPaidModel(m.id) && !/:batch$|^~/.test(m.id) && textOnly && p > 0 && c > 0 && (m.context_length || 0) >= 64000;
+    })
+    .map((m: any) => ({
+      id: m.id,
+      name: m.name || m.id,
+      context: m.context_length || 0,
+      promptPrice: Number(m.pricing.prompt),
+      completionPrice: Number(m.pricing.completion),
+      created: m.created || 0,
+    }));
+  for (const r of RECOMMENDED) {
+    const newest = paid.filter((m) => r.re.test(m.id)).sort((a, b) => b.created - a.created)[0];
+    if (newest) newest.recommended = r.tier;
+  }
+  paid.sort((a, b) => a.name.localeCompare(b.name));
+
+  cache = { at: Date.now(), models, paid };
+  return { free: models, paid };
 }
 
 /**
@@ -47,10 +99,18 @@ export async function listFreeModels(): Promise<FreeModel[]> {
 export async function resolveModels(preferred?: string, minContext = 0): Promise<string[]> {
   const forced = preferred && preferred !== 'auto' ? preferred : process.env.OPENROUTER_MODEL;
   let free: FreeModel[] = [];
+  let paid: PaidModel[] = [];
   try {
-    free = await listFreeModels();
+    ({ free, paid } = await listModels());
   } catch {
     /* fall through */
+  }
+  if (isPaidModel(forced)) {
+    // Paid model chosen: fall back to another recommended paid model (never silently to a free one).
+    const backup = paid
+      .filter((m) => m.recommended && m.id !== forced && m.context >= minContext && m.id.split('/')[0] !== forced!.split('/')[0])
+      .sort((a, b) => (a.recommended === 'value' ? 0 : 1) - (b.recommended === 'value' ? 0 : 1) || estimateCost(a) - estimateCost(b))[0];
+    return backup ? [forced!, backup.id] : [forced!];
   }
   const fits = free.filter((m) => m.context >= minContext);
   const ids = (fits.length ? fits : [...free].sort((a, b) => b.context - a.context)).map((m) => m.id).filter((id) => id !== ROUTER);
@@ -66,7 +126,7 @@ export async function chat(opts: {
   models: string[];
   maxTokens?: number;
   temperature?: number;
-}): Promise<{ content: string; model: string }> {
+}): Promise<{ content: string; model: string; cost: number }> {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) throw new Error('OPENROUTER_API_KEY is not set.');
 
@@ -84,14 +144,17 @@ export async function chat(opts: {
         messages: opts.messages,
         temperature: opts.temperature ?? 0.2,
         max_tokens: opts.maxTokens ?? 8000,
+        usage: { include: true },
       }),
     });
     const data = await res.json().catch(() => ({}));
     const content = data?.choices?.[0]?.message?.content;
-    if (res.ok && content) return { content, model: data.model || opts.models[0] };
+    if (res.ok && content) return { content, model: data.model || opts.models[0], cost: Number(data.usage?.cost) || 0 };
 
     lastErr = data?.error?.message || `OpenRouter error ${res.status}`;
     if (res.status === 401) throw new Error('OpenRouter rejected the API key (401). Check OPENROUTER_API_KEY.');
+    if (res.status === 402)
+      throw new Error('Your OpenRouter credit has run out. Add credit at openrouter.ai/settings/credits, or switch to a free model in Settings.');
     if (res.status === 429 || res.status >= 500 || !content) {
       await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
       continue;
