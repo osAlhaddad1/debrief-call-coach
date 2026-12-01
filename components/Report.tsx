@@ -372,32 +372,19 @@ export default function Report({
           </Bezel>
         </div>
 
-        {(r.letGo.length > 0 || r.notAssessable.length > 0) && (
-          <div className="grid grid-2" style={{ marginTop: 20 }}>
-            {r.letGo.length > 0 && (
-              <Bezel className="calm">
-                <h3 className="h2" style={{ marginTop: 14 }}>
-                  Don’t overthink these
-                </h3>
-                <p className="small faint" style={{ marginTop: 6 }}>They’re fine, or too small to matter.</p>
-                <ul className="clean good">
-                  {r.letGo.map((x, i) => (
-                    <li key={i}>{x}</li>
-                  ))}
-                </ul>
-              </Bezel>
-            )}
-            {r.notAssessable.length > 0 && (
-              <Bezel delay={1}>
-                <h3 className="h2" style={{ marginTop: 14 }}>What this call can’t tell you</h3>
-                <p className="small faint" style={{ marginTop: 6 }}>No evidence either way. Not a weakness.</p>
-                <ul className="clean">
-                  {r.notAssessable.map((x, i) => (
-                    <li key={i}>{x}</li>
-                  ))}
-                </ul>
-              </Bezel>
-            )}
+        {r.letGo.length > 0 && (
+          <div style={{ marginTop: 20 }}>
+            <Bezel className="calm">
+              <h3 className="h2" style={{ marginTop: 14 }}>
+                Don’t overthink these
+              </h3>
+              <p className="small faint" style={{ marginTop: 6 }}>They’re fine, or too small to matter.</p>
+              <ul className="clean good">
+                {r.letGo.map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
+            </Bezel>
           </div>
         )}
       </section>

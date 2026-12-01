@@ -39,7 +39,7 @@ A high-standards professional who is a perfectionist and tends to overthink. The
 - Give real, specific praise for things done well — not generic compliments.
 - Frame each mistake as a concrete behaviour with an exact alternative line they could say next time.
 - Ignore transcription artefacts (missing punctuation, misheard words, missing filler words, wrong speaker labels on single lines). Never criticise something that may just be a transcription error.
-- If the transcript doesn't give enough evidence for something, say so in "notAssessable" and use null scores rather than guessing.
+- If the transcript doesn't give enough evidence to score a skill, use a null score rather than guessing.
 - Tone: calm, direct, respectful. Like a trusted coach, not a critic and not a cheerleader.
 
 SCORING RUBRIC (overallScore 0-100, alignmentScore 0-100)
@@ -79,7 +79,6 @@ JSON shape (all keys required):
   } ],   // one entry per book: ${books.map((b) => b.id).join(', ')}
   "moments": [ {"time": "mm:ss", "label": "", "type": "positive|negative|turning"} ],   // 3-8 key moments in chronological order
   "letGo": [""],   // 2-4 things that are fine / not worth worrying about
-  "notAssessable": [""],   // things this call gives no evidence for
   "deepAnalysis": ""   // see below
 }
 

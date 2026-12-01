@@ -16,7 +16,7 @@ Built for someone with high standards:
 - **Essentials and Full report.** Essentials shows only what matters. The full report is one click away.
 - **In-depth analysis.** A long written debrief of the whole call, phase by phase.
 - Every point quotes the call **with a timestamp you can click to hear**. Quotes that can't be found word-for-word in the transcript are marked *paraphrased?*.
-- **"Don't overthink these"** and **"What this call can't tell you"** sections, so you don't over-correct.
+- A **"Don't overthink these"** section, so you don't over-correct.
 - Minor points are folded away and labelled "safe to ignore for now".
 - Talk ratio, questions asked, longest monologue, pace and filler words are **calculated in code, not guessed by the AI**.
 - The **Progress** page shows a 3-call rolling average, because one call is noise.
