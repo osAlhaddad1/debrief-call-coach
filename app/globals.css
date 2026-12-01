@@ -446,6 +446,18 @@ ul.clean.warn li::before { background: var(--amber); opacity: 1; }
 .tab .tt { font-size: 13px; font-weight: 500; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab > span:nth-child(2) { min-width: 0; flex: 1; }
 @media (max-width: 640px) { .tab { width: 100%; } .tab .tt { max-width: none; } }
+.tab-wrap { position: relative; display: flex; }
+.tab-wrap .tab { padding-right: 40px; }
+.tab-del {
+  position: absolute; top: 50%; right: 8px; transform: translateY(-50%);
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  border: 0; background: transparent; color: var(--faint, rgba(255,255,255,0.45)); cursor: pointer;
+  opacity: 0; transition: opacity .15s, background .15s, color .15s;
+}
+.tab-wrap:hover .tab-del, .tab-del:focus-visible { opacity: 1; }
+.tab-del:hover { background: rgba(248, 113, 113, 0.14); color: #fca5a5; }
+@media (hover: none) { .tab-del { opacity: 1; } }
+@media (max-width: 640px) { .tab-wrap { width: 100%; } }
 
 /* ---------- transcript & player ---------- */
 .transcript { max-height: 620px; overflow: auto; padding-right: 8px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.15) transparent; }

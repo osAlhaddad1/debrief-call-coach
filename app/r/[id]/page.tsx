@@ -133,10 +133,16 @@ function RecordingView() {
     router.push('/');
   }
   async function removeAnalysis(aid: string) {
-    if (!confirm('Delete this report? This cannot be undone.')) return;
-    await api(`/api/analyses/${aid}`, { method: 'DELETE' });
-    setSel(null);
-    load();
+    const a = analyses.find((x) => x.id === aid);
+    const name = a ? `“${a.books.map((b) => b.title.split(/[:(]/)[0].trim()).join(' + ')}” from ${fmtDate(a.createdAt)}` : 'this report';
+    if (!confirm(`Delete the report ${name}? The call and its transcript stay. This cannot be undone.`)) return;
+    try {
+      await api(`/api/analyses/${aid}`, { method: 'DELETE' });
+      if (sel === aid) setSel(null);
+      load();
+    } catch (e: any) {
+      alert(`Could not delete the report: ${e.message}`);
+    }
   }
 
   if (error)
@@ -203,7 +209,8 @@ function RecordingView() {
         <div className="reveal no-print" style={{ marginBottom: 28 }}>
           <div className="tabs">
             {analyses.map((a) => (
-              <button key={a.id} className={`tab ${a.id === sel ? 'on' : ''}`} onClick={() => setSel(a.id)}>
+              <div key={a.id} className="tab-wrap">
+              <button className={`tab ${a.id === sel ? 'on' : ''}`} onClick={() => setSel(a.id)}>
                 <span className="cover-stack">
                   {a.books.slice(0, 3).map((b) => (
                     <Cover key={b.id} bookId={b.custom ? undefined : b.id} title={b.title} author={b.author} size="sm" />
@@ -217,6 +224,10 @@ function RecordingView() {
                   {a.result.overallScore ?? '—'}
                 </span>
               </button>
+              <button className="tab-del" title="Delete this report" aria-label="Delete this report" onClick={() => removeAnalysis(a.id)}>
+                <Icon name="trash" size={13} />
+              </button>
+              </div>
             ))}
           </div>
           {analyses.length > 1 && (
