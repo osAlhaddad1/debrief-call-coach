@@ -5,6 +5,8 @@ export interface Segment {
   end: number;
   text: string;
   speaker: Speaker;
+  /** Voice number from speaker recognition (same number = same person), when available. */
+  voice?: number;
 }
 
 export interface CallContext {

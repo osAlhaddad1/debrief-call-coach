@@ -6,7 +6,7 @@ Upload a call recording, pick the sales and communication books to judge it by, 
 
 | Step | Service | Cost |
 |---|---|---|
-| Speech → text | Groq, Whisper large-v3 | Free tier |
+| Speech → text | Deepgram Nova-3 through OpenRouter, speakers recognised by voice (Groq Whisper as automatic fallback) | About $0.26 per hour of audio |
 | Analysis | Claude Sonnet 5.5 through OpenRouter (the only model the app uses) | About $0.17 per 1-hour call |
 | Audio files | Vercel Blob | Free on the Hobby plan |
 | Transcripts and reports | Upstash Redis (through Vercel) | Free tier |
@@ -95,7 +95,7 @@ Then open http://localhost:3000. Without the cloud variables it saves to a local
 ## Good to know
 - **Any length of call.** Long files are split into pieces in the browser before transcription. M4A/MP4 recordings (e.g. from phones) are decoded 100 seconds at a time, so even a 3-hour call uses little memory.
 - **Very long calls.** Groq's free plan transcribes about 2 hours of audio per hour. Past that, the app pauses with a countdown and carries on by itself; keep the tab open. If something fails, retry continues from the last finished piece.
-- **Speakers.** Whisper doesn't know who is talking, so the AI guesses YOU and THEM. Open **Transcript** on a call, click a label to fix it, then re-run the analysis.
+- **Speakers.** Deepgram recognises the different voices; Claude then decides which voice is you. (If the Whisper fallback was used, Claude works it out from the content.) Open **Transcript** on a call, click a label to fix it, then re-run the analysis.
 - **Re-analysing** a call with other books reuses the stored transcript, so it's quick.
 - **One AI model.** Every analysis and speaker detection uses Claude Sonnet 5.5; there is no model choice and no fallback to another model. Settings shows the estimated cost and your remaining OpenRouter credit, and each report shows what its analysis actually cost. If Claude is briefly overloaded, the app retries; if it still fails, press retry. Nothing that already finished is lost.
 - **Privacy.** Audio files have long, unguessable URLs in Vercel Blob. Reports and transcripts can only be reached after logging in. Deleting a call deletes its audio and reports.

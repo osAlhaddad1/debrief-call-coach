@@ -32,6 +32,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
         end: Number(s.end) || 0,
         text: String(s.text || ''),
         speaker: s.speaker === 'you' || s.speaker === 'them' ? s.speaker : '?',
+        ...(Number.isInteger(s.voice) ? { voice: s.voice } : {}),
       }));
       await updateSegments(id, segs);
       patch.speakersLabeled = segs.some((s) => s.speaker !== '?');

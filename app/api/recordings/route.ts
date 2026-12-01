@@ -21,6 +21,7 @@ export async function POST(req: NextRequest) {
       end: Number(s.end) || 0,
       text: String(s.text || '').trim(),
       speaker: s.speaker === 'you' || s.speaker === 'them' ? s.speaker : '?',
+      ...(Number.isInteger(s.voice) ? { voice: s.voice } : {}),
     }));
     if (!segments.length) return fail('The transcript is empty — nothing to analyse.', 400);
     const rec: Recording = {
