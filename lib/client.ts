@@ -184,7 +184,7 @@ async function transcribePiece(
     if (res?.status === 429 && limitWaits++ < 30) {
       // Rate limited (Groq's free plan allows ~2 hours of audio per hour). Wait it out.
       wait = Math.min(Math.max(data.retryAfter || 30, 5), 3600) + 2;
-    } else if ((!res || (res.status >= 502 && res.status <= 504)) && errorRetries++ < 5) {
+    } else if ((!res || (res.status >= 500 && res.status !== 501)) && errorRetries++ < 6) {
       wait = 10 * errorRetries; // upstream failures aren't billed, so retrying is free
     } else {
       const err: any = new Error(data.error || `Transcription failed (${res?.status ?? 'network error'})`);
