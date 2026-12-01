@@ -248,7 +248,7 @@ export function stitchWords(results: PieceResult[]): { words: (Word & { voice?: 
 /** Group words into transcript lines: a new line when the voice changes, after a pause, or after a long sentence. */
 export function wordsToSegments(words: (Word & { voice?: number })[]): Segment[] {
   const out: Segment[] = [];
-  let cur: { start: number; end: number; voice?: number; words: string[] } | null = null;
+  let cur: { start: number; end: number; voice?: number; words: string[]; count: number } | null = null;
   const flush = () => {
     if (cur && cur.words.length)
       out.push({ start: cur.start, end: cur.end, text: cur.words.join(' '), speaker: '?', ...(cur.voice !== undefined ? { voice: cur.voice } : {}) });
@@ -256,9 +256,12 @@ export function wordsToSegments(words: (Word & { voice?: number })[]): Segment[]
   };
   for (const w of words) {
     const voice = w.voice ?? cur?.voice;
-    if (cur && (voice !== cur.voice || w.start - cur.end > 2 || (cur.words.length >= 60 && /[.?!…]$/.test(cur.words[cur.words.length - 1])))) flush();
-    if (!cur) cur = { start: w.start, end: w.end, voice, words: [] };
+    // Without voices, one sentence per line, so speakers can be worked out line by line.
+    const maxWords = voice === undefined ? 1 : 60;
+    if (cur && (voice !== cur.voice || w.start - cur.end > 2 || (cur.count >= maxWords && /[.?!…]["»”]?$/.test(cur.words[cur.words.length - 1])))) flush();
+    if (!cur) cur = { start: w.start, end: w.end, voice, words: [], count: 0 };
     cur.words.push(w.word);
+    cur.count += w.word.split(/\s+/).length;
     cur.end = w.end;
   }
   flush();
