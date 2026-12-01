@@ -51,20 +51,21 @@ export async function uploadAudio(file: File, id: string, useBlob: boolean, onPr
 }
 
 /* ------------------------------------------------------------------ */
-/*  Transcription: split audio into < 4 MB pieces, send each to Whisper */
-/* ------------------------------------------------------------------ */
-
-/* ------------------------------------------------------------------ */
-/*  Transcription: split audio into < 4 MB pieces, send each to Whisper */
+/*  Transcription: split audio into < 4 MB pieces and send each one    */
+/*  Deepgram Nova-3 (speakers by voice) first, Groq Whisper as backup   */
 /* ------------------------------------------------------------------ */
 
 const MAX_BYTES = 3.6 * 1024 * 1024;
 const WAV_SECONDS = 100; // 100 s of 16 kHz mono 16-bit ≈ 3.2 MB
+/** Deepgram pieces overlap by this much, so voices can be matched from one piece to the next. */
+const OVERLAP = 8;
 
-type Piece = { blob: Blob; name: string; offset?: number };
+/** offset = where the piece's audio starts in the call; core = where its "own" part starts (after the overlap). */
+type Piece = { blob: Blob; name: string; offset?: number; core?: number };
 /** Pieces are produced one at a time, so a 3-hour call never sits in memory all at once. */
 type Source = { kind: string; count: number; get: (i: number) => Promise<Piece> };
-type PieceResult = { duration: number; segments: Omit<Segment, 'speaker'>[] };
+type Word = { start: number; end: number; word: string; speaker?: number };
+type PieceResult = { duration: number; segments?: Omit<Segment, 'speaker'>[]; words?: Word[]; offset?: number; core?: number };
 /** Finished pieces, kept by the caller so a retry continues where it stopped. */
 export type TranscribeCache = Record<string, PieceResult>;
 
@@ -81,23 +82,24 @@ function mp3Source(file: File): Source {
   };
 }
 
-async function mp4Source(file: File): Promise<Source | null> {
+async function mp4Source(file: File, overlap = 0): Promise<Source | null> {
   const { openMp4Audio } = await import('./mp4audio');
   const mp4 = await openMp4Audio(file).catch(() => null);
   if (!mp4 || !mp4.duration) return null;
   return {
-    kind: 'mp4',
+    kind: overlap ? 'mp4o' : 'mp4',
     count: Math.ceil(mp4.duration / WAV_SECONDS),
     get: async (n) => {
-      const from = n * WAV_SECONDS;
-      const pcm = await mp4.decodeRange(from, Math.min(from + WAV_SECONDS, mp4.duration), 16000);
-      return { blob: toWav(pcm, 16000), name: `part${n}.wav`, offset: from };
+      const core = n * WAV_SECONDS;
+      const from = Math.max(0, core - overlap);
+      const pcm = await mp4.decodeRange(from, Math.min(core + WAV_SECONDS, mp4.duration), 16000);
+      return { blob: toWav(pcm, 16000), name: `part${n}.wav`, offset: from, core };
     },
   };
 }
 
 /** Older path: decode the whole file at once. Only safe for smaller files. */
-async function fullDecodeSource(file: File): Promise<Source> {
+async function fullDecodeSource(file: File, overlap = 0): Promise<Source> {
   const Ctx: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
   const ctx = new Ctx({ sampleRate: 16000 });
   const audio = await ctx.decodeAudioData(await file.arrayBuffer());
@@ -108,11 +110,16 @@ async function fullDecodeSource(file: File): Promise<Source> {
     const d = audio.getChannelData(c);
     for (let i = 0; i < len; i++) mono[i] += d[i] / audio.numberOfChannels;
   }
-  const per = WAV_SECONDS * audio.sampleRate;
+  const rate = audio.sampleRate;
+  const per = WAV_SECONDS * rate;
   return {
-    kind: 'pcm',
+    kind: overlap ? 'pcmo' : 'pcm',
     count: Math.ceil(len / per),
-    get: async (n) => ({ blob: toWav(mono.subarray(n * per, (n + 1) * per), audio.sampleRate), name: `part${n}.wav`, offset: n * WAV_SECONDS }),
+    get: async (n) => {
+      const core = n * WAV_SECONDS;
+      const from = Math.max(0, core - overlap);
+      return { blob: toWav(mono.subarray(from * rate, (n + 1) * per), rate), name: `part${n}.wav`, offset: from, core };
+    },
   };
 }
 
@@ -140,14 +147,18 @@ function toWav(samples: Float32Array, rate: number) {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-async function transcribePiece(p: Piece, language: string, prompt: string, onWait?: (seconds: number) => void): Promise<PieceResult> {
+async function transcribePiece(
+  p: Piece,
+  opts: { language: string; prompt: string; engine: 'deepgram' | 'whisper'; onWait?: (seconds: number) => void },
+): Promise<PieceResult> {
   let limitWaits = 0;
   let errorRetries = 0;
   for (;;) {
     const fd = new FormData();
     fd.append('file', p.blob, p.name);
-    fd.append('language', language);
-    if (prompt) fd.append('prompt', prompt);
+    fd.append('language', opts.language);
+    fd.append('engine', opts.engine);
+    if (opts.prompt && opts.engine === 'whisper') fd.append('prompt', opts.prompt);
     let res: Response | null = null;
     let data: any = {};
     try {
@@ -161,21 +172,97 @@ async function transcribePiece(p: Piece, language: string, prompt: string, onWai
 
     let wait = 0;
     if (res?.status === 429 && limitWaits++ < 30) {
-      // Groq's free plan allows ~2 hours of audio per hour. Long calls hit that; we wait it out.
+      // Rate limited (Groq's free plan allows ~2 hours of audio per hour). Wait it out.
       wait = Math.min(Math.max(data.retryAfter || 30, 5), 3600) + 2;
-    } else if ((!res || res.status >= 500) && errorRetries++ < 5) {
-      wait = 10 * errorRetries;
+    } else if ((!res || (res.status >= 502 && res.status <= 504)) && errorRetries++ < 5) {
+      wait = 10 * errorRetries; // upstream failures aren't billed, so retrying is free
     } else {
       const err: any = new Error(data.error || `Transcription failed (${res?.status ?? 'network error'})`);
       err.status = res?.status;
       throw err;
     }
     for (let left = Math.ceil(wait); left > 0; left--) {
-      onWait?.(left);
+      opts.onWait?.(left);
       await sleep(1000);
     }
-    onWait?.(0);
+    opts.onWait?.(0);
   }
+}
+
+const normWord = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * Join the pieces' words into one call. Deepgram numbers voices separately in every piece,
+ * so the overlap between two pieces is used to find which voice is which: words heard in both
+ * pieces at the same moment were said by the same person. Voices that can't be matched get a
+ * new number; the AI later decides for every voice whether it is "you" or "them".
+ */
+export function stitchWords(results: PieceResult[]): { words: (Word & { voice?: number })[]; duration: number } {
+  const out: (Word & { voice?: number })[] = [];
+  let nextVoice = 0;
+  let cum = 0;
+  results.forEach((r, i) => {
+    const base = r.offset ?? cum;
+    const core = r.core ?? base;
+    const words = (r.words || []).map((w) => ({ ...w, start: w.start + base, end: w.end + base }));
+    const map = new Map<number, number>();
+    if (i > 0) {
+      const votes = new Map<string, number>();
+      for (const w of words) {
+        if (w.start >= core || w.speaker === undefined) continue;
+        // The earlier piece's word said at the same moment (same word preferred).
+        let best: (typeof out)[number] | null = null;
+        for (let j = out.length - 1; j >= 0 && out[j].start > w.start - 1.5; j--) {
+          const o = out[j];
+          if (o.voice === undefined || Math.abs(o.start - w.start) > 0.5) continue;
+          const same = normWord(o.word) === normWord(w.word);
+          if (!best || (same && normWord(best.word) !== normWord(w.word)) || (same === (normWord(best.word) === normWord(w.word)) && Math.abs(o.start - w.start) < Math.abs(best.start - w.start))) best = o;
+        }
+        if (best) votes.set(`${w.speaker}|${best.voice}`, (votes.get(`${w.speaker}|${best.voice}`) || 0) + 1);
+      }
+      const used = new Set<number>();
+      [...votes.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .forEach(([key]) => {
+          const [local, global] = key.split('|').map(Number);
+          if (!map.has(local) && !used.has(global)) {
+            map.set(local, global);
+            used.add(global);
+          }
+        });
+    }
+    for (const w of words) {
+      if (i > 0 && w.start < core - 0.05) continue; // already in the previous piece
+      let voice: number | undefined;
+      if (w.speaker !== undefined) {
+        if (!map.has(w.speaker)) map.set(w.speaker, nextVoice++);
+        voice = map.get(w.speaker);
+      }
+      out.push({ ...w, voice });
+    }
+    cum = base + (r.duration || (words.length ? words[words.length - 1].end - base : 0));
+  });
+  return { words: out, duration: cum };
+}
+
+/** Group words into transcript lines: a new line when the voice changes, after a pause, or after a long sentence. */
+export function wordsToSegments(words: (Word & { voice?: number })[]): Segment[] {
+  const out: Segment[] = [];
+  let cur: { start: number; end: number; voice?: number; words: string[] } | null = null;
+  const flush = () => {
+    if (cur && cur.words.length)
+      out.push({ start: cur.start, end: cur.end, text: cur.words.join(' '), speaker: '?', ...(cur.voice !== undefined ? { voice: cur.voice } : {}) });
+    cur = null;
+  };
+  for (const w of words) {
+    const voice = w.voice ?? cur?.voice;
+    if (cur && (voice !== cur.voice || w.start - cur.end > 2 || (cur.words.length >= 60 && /[.?!…]$/.test(cur.words[cur.words.length - 1])))) flush();
+    if (!cur) cur = { start: w.start, end: w.end, voice, words: [] };
+    cur.words.push(w.word);
+    cur.end = w.end;
+  }
+  flush();
+  return out;
 }
 
 export async function transcribeFile(
@@ -184,13 +271,49 @@ export async function transcribeFile(
     language: string;
     prompt: string;
     onProgress: (done: number, total: number) => void;
-    /** Seconds left while waiting for Groq's free-plan limit to reset (0 = done waiting). */
+    /** Seconds left while waiting for a rate limit to reset (0 = done waiting). */
     onWait?: (seconds: number) => void;
+    /** Called once if the voice-recognising engine can't be used and Whisper takes over. */
+    onFallback?: (reason: string) => void;
     cache?: TranscribeCache;
   },
 ): Promise<{ segments: Segment[]; duration: number }> {
   const cache = opts.cache || {};
-  const run = async (src: Source) => {
+
+  // Deepgram: pieces in parallel (3 at a time), then stitched together with voices matched.
+  const runDeepgram = async (src: Source) => {
+    const results: PieceResult[] = new Array(src.count);
+    let next = 0;
+    let done = 0;
+    let failed: any = null;
+    opts.onProgress(0, src.count);
+    const worker = async () => {
+      while (!failed && next < src.count) {
+        const i = next++;
+        const key = `dg:${src.kind}:${i}`;
+        if (!cache[key]) {
+          const p = await src.get(i);
+          const r = await transcribePiece(p, { ...opts, engine: 'deepgram' });
+          cache[key] = { ...r, offset: p.offset, core: p.core };
+        }
+        results[i] = cache[key];
+        opts.onProgress(++done, src.count);
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(3, src.count) }, () =>
+        worker().catch((e) => {
+          failed = failed || e;
+        }),
+      ),
+    );
+    if (failed) throw failed;
+    const { words, duration } = stitchWords(results);
+    return { segments: wordsToSegments(words), duration };
+  };
+
+  // Whisper: one piece at a time (Groq's free plan is rate-limited anyway).
+  const runWhisper = async (src: Source) => {
     const segments: Segment[] = [];
     let offset = 0;
     for (let i = 0; i < src.count; i++) {
@@ -200,33 +323,52 @@ export async function transcribeFile(
       let base: number;
       if (!r) {
         const p = await src.get(i);
-        r = await transcribePiece(p, opts.language, opts.prompt, opts.onWait);
+        r = await transcribePiece(p, { ...opts, engine: 'whisper' });
         cache[key] = r;
         base = p.offset ?? offset;
       } else base = src.kind === 'mp3' || src.kind === 'whole' ? offset : i * WAV_SECONDS;
-      for (const s of r.segments) segments.push({ ...s, start: s.start + base, end: s.end + base, speaker: '?' });
-      offset = base + (r.duration || r.segments[r.segments.length - 1]?.end || 0);
+      for (const s of r.segments || []) segments.push({ ...s, start: s.start + base, end: s.end + base, speaker: '?' });
+      offset = base + (r.duration || r.segments?.[r.segments.length - 1]?.end || 0);
     }
     opts.onProgress(src.count, src.count);
     return { segments, duration: offset };
   };
 
-  if (file.size <= MAX_BYTES) return run({ kind: 'whole', count: 1, get: async () => ({ blob: file, name: file.name || 'audio.mp3' }) });
+  const tooBig = () =>
+    new Error('This recording is too large for your browser to split into pieces. Convert it to MP3 (any free online converter works) and upload that, or try Chrome or Edge.');
+  const whole: Source = { kind: 'whole', count: 1, get: async () => ({ blob: file, name: file.name || 'audio.mp3', offset: 0, core: 0 }) };
+
+  // 1. Deepgram, with speakers recognised by voice.
+  try {
+    let src: Source | null = file.size <= MAX_BYTES ? whole : await mp4Source(file, OVERLAP);
+    if (!src && isMp3(file)) src = mp3Source(file);
+    if (!src) {
+      const { canDecodeWholeFile } = await import('./mp4audio');
+      if (!canDecodeWholeFile(file)) throw tooBig();
+      src = await fullDecodeSource(file, OVERLAP);
+    }
+    return await runDeepgram(src);
+  } catch (e: any) {
+    const anyDone = Object.keys(cache).some((k) => k.startsWith('dg:'));
+    // Switch engines only when Deepgram can't be used at all; a failure halfway is retried instead.
+    if (anyDone || ![400, 402, 404, 413, 415, 422, 500, 501].includes(e?.status)) throw e;
+    opts.onFallback?.(e?.message || 'unavailable');
+  }
+
+  // 2. Whisper (free) as the backup.
+  if (file.size <= MAX_BYTES) return runWhisper(whole);
+  const mp4 = await mp4Source(file);
+  if (mp4) return runWhisper(mp4);
   if (isMp3(file)) {
     try {
-      return await run(mp3Source(file));
+      return await runWhisper(mp3Source(file));
     } catch (e: any) {
       if (e.status !== 400) throw e; // a cut piece was rejected → fall back to decoding
     }
   }
-  const mp4 = await mp4Source(file);
-  if (mp4) return run(mp4);
   const { canDecodeWholeFile } = await import('./mp4audio');
-  if (!canDecodeWholeFile(file))
-    throw new Error(
-      'This recording is too large for your browser to split into pieces. Convert it to MP3 (any free online converter works) and upload that, or try Chrome or Edge.',
-    );
-  return run(await fullDecodeSource(file));
+  if (!canDecodeWholeFile(file)) throw tooBig();
+  return runWhisper(await fullDecodeSource(file));
 }
 
 /** Parse a pasted transcript. Supports "[00:12] Name: text", "Name: text", or plain lines. */

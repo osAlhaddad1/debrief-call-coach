@@ -483,52 +483,54 @@ export function mockSegments(offset: number, seconds = 60): Omit<Segment, 'speak
 /* ------------------------------------------------------------------ */
 
 /**
- * When the transcript came with voices recognised (voice 0, 1, …), the AI only has to say
- * which voice is the person being coached. One small request instead of reading every line.
- * Returns null when there aren't at least two voices, so the caller falls back to labelSpeakers.
+ * When the transcript came with voices recognised (voice 0, 1, …), the AI only has to say which
+ * voices belong to the person being coached. Long calls are transcribed in pieces and a voice
+ * that couldn't be matched across pieces gets a new number, so there can be many voices: each is
+ * classified on its own lines and its neighbours. Returns null when fewer than two voices exist,
+ * so the caller falls back to labelSpeakers.
  */
 export async function labelByVoice(segments: Segment[], ctx: CallContext, models: string[], deadline?: number): Promise<Speaker[] | null> {
   const withVoice = segments.filter((s) => s.voice !== undefined);
   if (withVoice.length < segments.length * 0.6) return null;
   const talk = new Map<number, number>();
   for (const s of withVoice) talk.set(s.voice!, (talk.get(s.voice!) || 0) + (s.end - s.start));
-  const voices = [...talk.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => v);
+  const voices = [...talk.keys()].sort((a, b) => a - b);
   if (voices.length < 2) return null;
 
-  const total = [...talk.values()].reduce((a, b) => a + b, 0) || 1;
-  const opening = withVoice.slice(0, 40).map((s) => `Voice ${s.voice}: ${s.text.slice(0, 220)}`).join('\n');
+  const perVoice = voices.length > 40 ? 3 : voices.length > 12 ? 5 : 10;
+  const opening = withVoice.slice(0, 30).map((s) => `Voice ${s.voice}: ${s.text.slice(0, 200)}`).join('\n');
   const samples = voices
-    .slice(0, 4)
     .map((v) => {
-      const lines = withVoice
-        .filter((s) => s.voice === v)
-        .sort((a, b) => b.text.length - a.text.length)
-        .slice(0, 10)
-        .map((s) => `  - ${s.text.slice(0, 220)}`)
-        .join('\n');
-      return `Voice ${v} (${Math.round(((talk.get(v) || 0) / total) * 100)}% of talk time):\n${lines}`;
+      const own = withVoice.filter((s) => s.voice === v);
+      const first = segments.indexOf(own[0]);
+      const before = segments.slice(Math.max(0, first - 2), first).map((s) => `  (before, voice ${s.voice ?? '?'}) ${s.text.slice(0, 160)}`);
+      const lines = [...own].sort((a, b) => b.text.length - a.text.length).slice(0, perVoice).map((s) => `  - ${s.text.slice(0, 200)}`);
+      return `Voice ${v} (${Math.round(talk.get(v) || 0)} s of speech, first at ${fmtTime(own[0].start)}):
+${[...before, ...lines].join('\n')}`;
     })
     .join('\n\n');
 
-  const prompt = `A call was transcribed with speaker recognition. Each line is labelled with a voice number.
-Decide which voice is the person being coached: ${ctx.role || 'the salesperson / the one who leads the call and presents the offer'}${ctx.product ? `, who offers: ${ctx.product}` : ''}${ctx.otherParty ? `. The other party is: ${ctx.otherParty}` : ''}.
+  const prompt = `A call was transcribed with speaker recognition. Each line has a voice number. The call was processed in pieces, so the SAME person may appear under several voice numbers.
+The person being coached: ${ctx.role || 'the salesperson / the one who leads the call and presents the offer'}${ctx.product ? `, who offers: ${ctx.product}` : ''}${ctx.otherParty ? `. The other party: ${ctx.otherParty}` : ''}.
 
 Opening of the call:
 ${opening}
 
-Longest lines per voice:
+Each voice, with the lines just before it first speaks and its longest lines:
 ${samples}
 
-Return ONLY JSON: {"you": <voice number of the person being coached>}`;
-  const { content } = await chat({ models, maxTokens: 2000, effort: 'low', deadline, messages: [{ role: 'user', content: prompt }] });
-  const you = Number(extractJSON<any>(content)?.you);
-  if (!voices.includes(you)) return null;
+For EVERY voice number, decide whether it is the person being coached ("you") or someone else ("them").
+Return ONLY JSON: {"you": [voice numbers of the person being coached]}`;
+  const { content } = await chat({ models, maxTokens: 3000, effort: 'low', deadline, messages: [{ role: 'user', content: prompt }] });
+  const youList = (extractJSON<any>(content)?.you || []).map(Number).filter((v: number) => voices.includes(v));
+  if (!youList.length || youList.length === voices.length) return null;
+  const you = new Set<number>(youList);
 
   // Lines without a voice take the label of the line before them.
   let prev: Speaker = '?';
   return segments.map((s) => {
     if (s.voice === undefined) return prev;
-    prev = s.voice === you ? 'you' : 'them';
+    prev = you.has(s.voice) ? 'you' : 'them';
     return prev;
   });
 }

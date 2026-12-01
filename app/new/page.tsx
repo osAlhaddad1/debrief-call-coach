@@ -48,7 +48,7 @@ export default function NewAnalysis() {
     analyze: { status: 'idle' },
   });
   const [failed, setFailed] = useState('');
-  const work = useRef<{ voiceFailed?: boolean; pieces?: TranscribeCache; speakersFrom?: number; id?: string; audioUrl?: string | null; segments?: Segment[]; duration?: number; saved?: boolean; labeled?: boolean }>({});
+  const work = useRef<{ pieces?: TranscribeCache; speakersFrom?: number; id?: string; audioUrl?: string | null; segments?: Segment[]; duration?: number; saved?: boolean; labeled?: boolean }>({});
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -80,41 +80,8 @@ export default function NewAnalysis() {
     try {
       w.id = w.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-      if (mode === 'audio' && file && cfg?.blob && !w.segments && !w.voiceFailed) {
-        // Preferred path: store the audio, then Deepgram Nova-3 (via OpenRouter) fetches it and
-        // transcribes it in one go, recognising the speakers by their voices.
-        if (w.audioUrl === undefined) {
-          set('upload', { status: 'run', pct: 0 });
-          try {
-            w.audioUrl = await uploadAudio(file, w.id, true, (pct) => set('upload', { status: 'run', pct }));
-            set('upload', { status: 'ok' });
-          } catch (e: any) {
-            w.audioUrl = null;
-            set('upload', { status: 'err', detail: `Audio not saved (${e.message}). Analysis continues without playback.` });
-          }
-        }
-        if (w.audioUrl) {
-          current = 'transcribe';
-          const t0 = Date.now();
-          const tick = () =>
-            set('transcribe', { status: 'run', detail: `Transcribing and recognising the voices… ${fmtWait(Math.round((Date.now() - t0) / 1000))}` });
-          tick();
-          const timer = setInterval(tick, 1000);
-          try {
-            const r = await api<{ segments: Segment[]; duration: number }>('/api/transcribe-url', { body: { url: w.audioUrl, language: lang } });
-            w.segments = r.segments.map((s) => ({ ...s, speaker: '?' as const }));
-            w.duration = fileDur || r.duration;
-            set('transcribe', { status: 'ok', detail: `${r.segments.length} lines · ${fmtDuration(w.duration)}` });
-          } catch {
-            w.voiceFailed = true; // fall back to Whisper below
-          } finally {
-            clearInterval(timer);
-          }
-        }
-      }
-
       if (mode === 'audio' && file && !w.segments) {
-        // Fallback path: upload + Whisper transcription in the browser, in parallel.
+        // Upload + transcription run in parallel.
         const tasks: Promise<void>[] = [];
         if (w.audioUrl === undefined) {
           set('upload', { status: 'run', pct: 0 });
@@ -136,7 +103,13 @@ export default function NewAnalysis() {
           set('transcribe', { status: 'run', detail: 'Preparing audio…' });
           w.pieces = w.pieces || {};
           let prog = { d: 0, t: 1 };
-          const partLabel = () => (prog.t > 1 ? `Part ${Math.min(prog.d + 1, prog.t)} of ${prog.t}` : 'Listening…');
+          let engine: 'deepgram' | 'whisper' = 'deepgram';
+          const partLabel = () =>
+            engine === 'deepgram'
+              ? `Transcribing and recognising the voices${prog.t > 1 ? ` · ${prog.d} of ${prog.t} parts` : '…'}`
+              : prog.t > 1
+                ? `Part ${Math.min(prog.d + 1, prog.t)} of ${prog.t}`
+                : 'Listening…';
           tasks.push(
             transcribeFile(file, {
               language: lang,
@@ -146,12 +119,17 @@ export default function NewAnalysis() {
                 prog = { d, t };
                 set('transcribe', { status: 'run', pct: Math.round((d / t) * 100), detail: partLabel() });
               },
+              onFallback: () => {
+                engine = 'whisper';
+              },
               onWait: (sec) =>
                 set('transcribe', {
                   status: 'run',
                   pct: Math.round((prog.d / prog.t) * 100),
                   detail: sec
-                    ? `${partLabel()} · Groq's free plan allows about 2 hours of audio per hour, so it's pausing for ${fmtWait(sec)}. It carries on by itself. Keep this tab open.`
+                    ? engine === 'whisper'
+                      ? `${partLabel()} · Groq's free plan allows about 2 hours of audio per hour, so it's pausing for ${fmtWait(sec)}. It carries on by itself. Keep this tab open.`
+                      : `${partLabel()} · The service is busy, trying again in ${fmtWait(sec)}…`
                     : partLabel(),
                 }),
             }).then((r) => {
@@ -273,12 +251,6 @@ export default function NewAnalysis() {
                       <p className="faint small" style={{ marginTop: 6 }}>
                         <span className="mono">{(file.size / 1024 / 1024).toFixed(1)} MB</span> · {fmtDuration(fileDur)} · click to replace
                       </p>
-                      {fileDur > 6600 && !cfg?.blob && (
-                        <p className="faint small" style={{ marginTop: 10, maxWidth: 420, marginInline: 'auto' }}>
-                          Long call. Groq&apos;s free plan transcribes about 2 hours of audio per hour, so this takes roughly{' '}
-                          {Math.round(fileDur / 1000 + Math.max(0, (fileDur - 7200) / 120))} minutes. Keep the tab open; it pauses and carries on by itself.
-                        </p>
-                      )}
                     </>
                   ) : (
                     <>

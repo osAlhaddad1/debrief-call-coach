@@ -1,10 +1,13 @@
 import { NextRequest } from 'next/server';
 import { fail, isMock, ok } from '@/lib/api';
 import { mockSegments } from '@/lib/analysis';
+import { SttError, transcribePiece } from '@/lib/deepgram';
 
 export const maxDuration = 300;
 
-// Receives one audio chunk (< 4 MB) from the browser and sends it to Groq's free Whisper API.
+// Receives one audio chunk (< 4 MB) from the browser and transcribes it:
+// engine=deepgram → Deepgram Nova-3 via OpenRouter, with speakers recognised by voice (returns words);
+// otherwise Groq's free Whisper API (returns segments).
 export async function POST(req: NextRequest) {
   try {
     const form = await req.formData();
@@ -12,6 +15,24 @@ export async function POST(req: NextRequest) {
     if (!file) return fail('No audio chunk received', 400);
     const language = String(form.get('language') || 'auto');
     const prompt = String(form.get('prompt') || '');
+
+    const engine = String(form.get('engine') || 'whisper');
+
+    if (engine === 'deepgram') {
+      if (isMock()) {
+        await new Promise((r) => setTimeout(r, 300));
+        const words = mockSegments(0, 100).flatMap((s, i) =>
+          s.text.split(' ').map((w, j, all) => ({ word: w, start: s.start + (j / all.length) * (s.end - s.start), end: s.start + ((j + 1) / all.length) * (s.end - s.start), speaker: i % 2 })),
+        );
+        return ok({ duration: 100, words });
+      }
+      try {
+        return ok(await transcribePiece(file, file.name || 'chunk.wav', language));
+      } catch (e) {
+        if (e instanceof SttError) return Response.json({ error: e.message, retryAfter: e.retryAfter || null }, { status: e.status });
+        throw e;
+      }
+    }
 
     if (isMock()) {
       await new Promise((r) => setTimeout(r, 600));
