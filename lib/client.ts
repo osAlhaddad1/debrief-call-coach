@@ -65,7 +65,17 @@ type Piece = { blob: Blob; name: string; offset?: number; core?: number };
 /** Pieces are produced one at a time, so a 3-hour call never sits in memory all at once. */
 type Source = { kind: string; count: number; get: (i: number) => Promise<Piece> };
 type Word = { start: number; end: number; word: string; speaker?: number };
-type PieceResult = { duration: number; segments?: Omit<Segment, 'speaker'>[]; words?: Word[]; offset?: number; core?: number };
+type PieceResult = { duration: number; segments?: Omit<Segment, 'speaker'>[]; words?: Word[]; offset?: number; core?: number; language?: string };
+
+const LANG_CODES: Record<string, string> = {
+  french: 'fr', english: 'en', dutch: 'nl', flemish: 'nl', german: 'de', spanish: 'es', italian: 'it', portuguese: 'pt', arabic: 'ar', turkish: 'tr',
+  polish: 'pl', russian: 'ru', japanese: 'ja', chinese: 'zh', hindi: 'hi', swedish: 'sv', danish: 'da', norwegian: 'no', ukrainian: 'uk',
+};
+/** Whisper reports the language as a name ("french") or a code ("fr"); Deepgram needs the code. */
+const toLangCode = (l?: string) => {
+  const v = String(l || '').trim().toLowerCase();
+  return /^[a-z]{2}$/.test(v) ? v : LANG_CODES[v] || '';
+};
 /** Finished pieces, kept by the caller so a retry continues where it stopped. */
 export type TranscribeCache = Record<string, PieceResult>;
 
@@ -290,13 +300,31 @@ export async function transcribeFile(
     let done = 0;
     let failed: any = null;
     opts.onProgress(0, src.count);
+
+    // Deepgram needs to be told the language (without it, it assumes English and hears almost
+    // nothing in a French call). On "Detect automatically", let Whisper (free) listen to one piece.
+    let language = opts.language;
+    if (!language || language === 'auto') {
+      const key = `lang:${src.kind}`;
+      if (!cache[key]) {
+        try {
+          const p = await src.get(Math.floor(src.count / 3));
+          const r = await transcribePiece(p, { ...opts, engine: 'whisper' });
+          cache[key] = { duration: 0, language: toLangCode(r.language) };
+        } catch {
+          cache[key] = { duration: 0, language: '' };
+        }
+      }
+      language = cache[key].language || 'auto';
+    }
+
     const worker = async () => {
       while (!failed && next < src.count) {
         const i = next++;
         const key = `dg:${src.kind}:${i}`;
         if (!cache[key]) {
           const p = await src.get(i);
-          const r = await transcribePiece(p, { ...opts, engine: 'deepgram' });
+          const r = await transcribePiece(p, { ...opts, language, engine: 'deepgram' });
           cache[key] = { ...r, offset: p.offset, core: p.core };
         }
         results[i] = cache[key];
@@ -312,6 +340,15 @@ export async function transcribeFile(
     );
     if (failed) throw failed;
     const { words, duration } = stitchWords(results);
+
+    // Sanity check: real conversation is well over 60 words a minute. Far fewer means Deepgram
+    // didn't understand the audio, so use Whisper rather than save an almost empty transcript.
+    const wordCount = words.reduce((n, w) => n + w.word.split(/\s+/).length, 0);
+    if (duration > 60 && wordCount < (duration / 60) * 20) {
+      const err: any = new Error(`Deepgram returned only ${wordCount} words for ${Math.round(duration / 60)} minutes of audio`);
+      err.thin = true;
+      throw err;
+    }
     return { segments: wordsToSegments(words), duration };
   };
 
@@ -353,8 +390,9 @@ export async function transcribeFile(
     return await runDeepgram(src);
   } catch (e: any) {
     const anyDone = Object.keys(cache).some((k) => k.startsWith('dg:'));
-    // Switch engines only when Deepgram can't be used at all; a failure halfway is retried instead.
-    if (anyDone || ![400, 402, 404, 413, 415, 422, 500, 501].includes(e?.status)) throw e;
+    // Switch engines when Deepgram can't be used at all, or understood almost nothing.
+    // A failure halfway through is retried instead (finished pieces are kept).
+    if (!e?.thin && (anyDone || ![400, 402, 404, 413, 415, 422, 500, 501].includes(e?.status))) throw e;
     opts.onFallback?.(e?.message || 'unavailable');
   }
 

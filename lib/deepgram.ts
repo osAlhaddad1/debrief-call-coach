@@ -114,7 +114,7 @@ export async function transcribePiece(file: Blob, name: string, language: string
     const msg = data?.error?.message || `Transcription failed (${res.status})`;
     throw new SttError(msg, res.status, Number(res.headers.get('retry-after')) || undefined);
   }
-  console.log('[stt] response shape', JSON.stringify(shapeOf(data)));
+  console.log('[stt] response shape', JSON.stringify({ language: language || 'auto', ...shapeOf(data) }));
   const words = wordsFrom(data);
   const duration = num(data?.duration) || num(data?.usage?.seconds) || words[words.length - 1]?.end || 0;
   return { duration, words, cost: Number(data?.usage?.cost) || 0 };
