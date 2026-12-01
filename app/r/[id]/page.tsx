@@ -275,7 +275,7 @@ function RecordingView() {
         {showTranscript && (
           <Bezel reveal={false}>
             <div className="spread" style={{ marginBottom: 18 }}>
-              <p className="small muted" style={{ maxWidth: 440 }}>Click YOU / THEM to fix a line’s speaker, then re-run an analysis for the most accurate feedback.</p>
+              <p className="small muted" style={{ maxWidth: 440 }}>Click YOU / THEM on any line to change who is speaking.</p>
               <div className="row">
                 <button className="btn sm" onClick={swapAll}>
                   Swap all

@@ -513,7 +513,8 @@ export default function Report({
         </>
       )}
 
-      {/* ---------- objective numbers ---------- */}
+      {/* ---------- objective numbers (only when speakers are known) ---------- */}
+      {metrics.labeled && (
       <section className="section">
         <div className="section-head reveal">
           <div>
@@ -521,9 +522,6 @@ export default function Report({
           </div>
           <p className="muted small" style={{ maxWidth: 300 }}>Calculated directly from the transcript. No AI involved.</p>
         </div>
-        {!metrics.labeled ? (
-          <div className="alert info">Label who is speaking in the transcript (YOU / THEM) to see talk ratio, questions and pace.</div>
-        ) : (
           <div className="bento">
             <Bezel className="span-6 metric">
               <span>Talk ratio</span>
@@ -563,7 +561,7 @@ export default function Report({
                 <small>/ min</small>
               </b>
               <div className="hint">
-                {metrics.fillerTop.length ? metrics.fillerTop.map((f) => `“${f.word}” ×${f.count}`).join(', ') + '. ' : ''}Transcription drops many “ums”, so treat this as a minimum.
+                {metrics.fillerTop.length ? metrics.fillerTop.map((f) => `“${f.word}” ×${f.count}`).join(', ') : 'None stood out.'}
               </div>
             </Bezel>
             <Bezel className="span-4 metric" delay={3}>
@@ -572,8 +570,8 @@ export default function Report({
               <div className="hint">More switches means more real dialogue.</div>
             </Bezel>
           </div>
-        )}
       </section>
+      )}
 
       {/* ---------- in-depth written analysis ---------- */}
       {r.deepAnalysis && (
