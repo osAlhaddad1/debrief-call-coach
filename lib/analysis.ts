@@ -1,6 +1,6 @@
 import { BOOKS, bookPlaybook } from './books';
 import { fmtTime, transcriptForPrompt } from './format';
-import { chat, extractJSON } from './openrouter';
+import { chat, extractJSON, type ChatMessage } from './openrouter';
 import type { AnalysisResult, BookRef, CallContext, Recording, Segment, Speaker } from './types';
 
 export const SALES_SKILLS = [
@@ -115,10 +115,23 @@ export async function runAnalysis(opts: {
   focus?: string;
   language: string;
   models: string[];
+  /** ms timestamp by which the AI must be done (keeps us inside the server time limit). */
+  deadline?: number;
 }): Promise<{ result: AnalysisResult; model: string; cost: number }> {
   const { rec, books, focus, language, models } = opts;
+  const deadline = opts.deadline ?? Date.now() + 270_000;
   const labeled = rec.segments.some((s) => s.speaker === 'you');
-  const user = `## Context about the call
+
+  // Part 1 — the transcript. Identical for every analysis of this call, so it is cached at
+  // Anthropic: a retry or a re-run with other books within 5 minutes pays ~10% for these tokens.
+  const transcriptPart = `## Transcript
+${labeled ? 'Speaker labels: YOU = the person being coached, THEM = the other party. Labels were auto-generated and may occasionally be wrong.' : 'Speakers are not labelled. Infer from content which lines belong to the person being coached (the one in the role described below).'}
+Duration: ${fmtTime(rec.duration || rec.segments[rec.segments.length - 1]?.end || 0)}
+
+${transcriptForPrompt(rec.segments)}`;
+
+  // Part 2 — what changes per analysis: context, focus, books, instructions.
+  const taskPart = `## Context about the call
 ${contextBlock(rec.context)}
 ${focus ? `\n## Specific focus requested\n${focus}\n` : ''}
 ## Books / frameworks to evaluate against
@@ -132,35 +145,45 @@ How to use the books:
 - In strengths and mistakes, "principle" must name the book and the exact technique ("SPIN Selling — Implication questions"), or "General" if no book applies.
 - Also give general sales and communication feedback where the books don't cover something.
 
-## Transcript
-${labeled ? 'Speaker labels: YOU = the person being coached, THEM = the other party. Labels were auto-generated and may occasionally be wrong.' : 'Speakers are not labelled. Infer from content which lines belong to the person being coached (the one in the role described above).'}
-Duration: ${fmtTime(rec.duration || rec.segments[rec.segments.length - 1]?.end || 0)}
-
-${transcriptForPrompt(rec.segments)}
-
 ## Instructions
-${schema(language, books)}`;
+${schema(language, books)}
 
-  const messages = [
-    { role: 'system' as const, content: SYSTEM },
-    { role: 'user' as const, content: user },
+Return the JSON object straight away: no preamble and no explanation outside the JSON.`;
+
+  const messages: ChatMessage[] = [
+    { role: 'system', content: SYSTEM },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: transcriptPart, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: taskPart },
+      ],
+    },
   ];
-  let { content, model, cost } = await chat({ messages, models, maxTokens: 16000 });
+  // Low thinking effort + room for a long JSON answer. (At the default "high" effort, Claude's
+  // thinking alone filled a 16k budget on a 2¾-hour call and the answer never arrived.)
+  const first = await chat({ messages, models, maxTokens: 32000, effort: 'low', deadline });
+  let { content, model, cost } = first;
   let parsed = extractJSON<AnalysisResult>(content);
 
-  if (!parsed) {
-    // One repair attempt.
+  if (!parsed && first.finish === 'length')
+    throw new Error('The analysis was longer than the AI is allowed to write in one go, so it was cut off. Try fewer books (1–2) for a call this long.');
+
+  if (!parsed && deadline - Date.now() > 90_000) {
+    // Cheap repair: send ONLY the broken answer back (not the transcript), so this costs cents.
     const repair = await chat({
       models,
-      maxTokens: 16000,
+      maxTokens: 32000,
+      effort: 'low',
+      deadline,
       messages: [
-        ...messages,
-        { role: 'assistant', content: content.slice(0, 30000) },
-        { role: 'user', content: 'That was not valid JSON. Return the same analysis again as ONE valid JSON object only, nothing else.' },
+        {
+          role: 'user',
+          content: `The text below was meant to be ONE valid JSON object but it does not parse. Return it as one valid JSON object with the same content. Output only the JSON.\n\n${content}`,
+        },
       ],
     });
     parsed = extractJSON<AnalysisResult>(repair.content);
-    model = repair.model;
     cost += repair.cost;
   }
   if (!parsed) throw new Error('The AI returned an unreadable answer. Please press retry.');
@@ -337,7 +360,7 @@ export async function labelSpeakers(
   segments: Segment[],
   ctx: CallContext,
   models: string[],
-  opts: { from?: number; deadline?: number } = {},
+  opts: { from?: number; deadline?: number; hardDeadline?: number } = {},
 ): Promise<{ labels: Speaker[]; next: number | null }> {
   const from = opts.from || 0;
   const out: Speaker[] = segments.slice(0, from).map((s) => s.speaker);
@@ -353,7 +376,7 @@ Segments:
 ${part.map((s, j) => `[${j}] ${s.text}`).join('\n')}
 
 Return ONLY JSON: {"labels": ["Y" or "T", ...]} with exactly ${part.length} labels, in order.`;
-    const { content } = await chat({ models, maxTokens: 4000, messages: [{ role: 'user', content: prompt }] });
+    const { content } = await chat({ models, maxTokens: 4000, effort: 'low', deadline: opts.hardDeadline, messages: [{ role: 'user', content: prompt }] });
     const labels = arr<string>(extractJSON<any>(content)?.labels);
     part.forEach((_, j) => {
       const l = String(labels[j] || '').toUpperCase();

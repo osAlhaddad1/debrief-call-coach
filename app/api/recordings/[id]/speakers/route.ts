@@ -27,6 +27,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       ({ labels, next } = await labelSpeakers(rec.segments, rec.context, [MODEL], {
         from,
         deadline: started + 180_000,
+        hardDeadline: started + 280_000,
       }));
     }
     const segments = rec.segments.map((s, i) => ({ ...s, speaker: labels[i] || s.speaker || '?' }));

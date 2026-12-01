@@ -9,6 +9,7 @@ import type { Analysis, BookRef } from '@/lib/types';
 export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
+  const started = Date.now();
   try {
     const b = await req.json();
     const rec = await getRecording(b.recordingId);
@@ -48,6 +49,7 @@ export async function POST(req: NextRequest) {
         focus,
         language,
         models: [MODEL], // the only model the app uses
+        deadline: started + 275_000, // stop the AI cleanly before Vercel's 300 s limit
       }));
     }
 
