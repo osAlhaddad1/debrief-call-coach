@@ -163,7 +163,7 @@ ${schema(language, books)}`;
     model = repair.model;
     cost += repair.cost;
   }
-  if (!parsed) throw new Error('The AI returned an unreadable answer. Please retry (free models are occasionally flaky) or choose another model in Settings.');
+  if (!parsed) throw new Error('The AI returned an unreadable answer. Please press retry.');
 
   return { result: normalize(parsed, books, rec.segments), model, cost };
 }

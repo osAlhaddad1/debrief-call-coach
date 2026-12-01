@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { fail, ok } from '@/lib/api';
-import { estimateCost, listModels } from '@/lib/openrouter';
+import { MODEL, MODEL_NAME, estimateCost, modelPricing } from '@/lib/openrouter';
 import { getSettings, saveSettings } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -9,15 +9,12 @@ export async function GET(req: NextRequest) {
   try {
     const settings = await getSettings();
     if (req.nextUrl.searchParams.get('models') !== '1') return ok({ settings });
-    let models: any[] = [];
-    let paid: any[] = [];
-    let modelsError = '';
+    let costPerHour: number | null = null;
     try {
-      const all = await listModels();
-      models = all.free;
-      paid = all.paid.map((m) => ({ id: m.id, name: m.name, context: m.context, recommended: m.recommended, costPerHour: estimateCost(m, 60) }));
-    } catch (e) {
-      modelsError = (e as Error).message;
+      const p = await modelPricing();
+      if (p) costPerHour = estimateCost(p, 60);
+    } catch {
+      /* price is informational only */
     }
     // Remaining OpenRouter credit (only meaningful once credit has been bought).
     let credit: number | null = null;
@@ -31,7 +28,7 @@ export async function GET(req: NextRequest) {
     } catch {
       /* not critical */
     }
-    return ok({ settings, models, paid, credit, modelsError, envModel: process.env.OPENROUTER_MODEL || '' });
+    return ok({ settings, model: { id: MODEL, name: MODEL_NAME, costPerHour }, credit });
   } catch (e) {
     return fail(e);
   }

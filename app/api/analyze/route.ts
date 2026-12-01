@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { fail, isMock, newId, ok } from '@/lib/api';
 import { mockResult, runAnalysis } from '@/lib/analysis';
 import { getBook } from '@/lib/books';
-import { resolveModels } from '@/lib/openrouter';
+import { MODEL } from '@/lib/openrouter';
 import { getRecording, getSettings, saveAnalysis } from '@/lib/store';
 import type { Analysis, BookRef } from '@/lib/types';
 
@@ -47,11 +47,7 @@ export async function POST(req: NextRequest) {
         books,
         focus,
         language,
-        // Long calls need a big context window: transcript (~3.5 chars per token) + books + 16k reply.
-        models: await resolveModels(
-          b.model || settings.model,
-          Math.ceil(rec.segments.reduce((n, s) => n + s.text.length + 12, 0) / 3.2) + 30000,
-        ),
+        models: [MODEL], // the only model the app uses
       }));
     }
 

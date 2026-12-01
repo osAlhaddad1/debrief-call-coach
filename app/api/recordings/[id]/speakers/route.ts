@@ -1,8 +1,8 @@
 import { NextRequest } from 'next/server';
 import { fail, isMock, ok } from '@/lib/api';
 import { labelSpeakers } from '@/lib/analysis';
-import { resolveModels } from '@/lib/openrouter';
-import { getRecording, getSettings, updateRecordingMeta, updateSegments } from '@/lib/store';
+import { MODEL } from '@/lib/openrouter';
+import { getRecording, updateRecordingMeta, updateSegments } from '@/lib/store';
 import type { Speaker } from '@/lib/types';
 
 export const maxDuration = 300;
@@ -23,9 +23,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     let next: number | null = null;
     if (isMock()) labels = rec.segments.map((_, i) => (i % 2 === 0 ? 'you' : 'them'));
     else {
-      const settings = await getSettings();
       // Stop starting new chunks after ~3 minutes so we finish well inside the 5-minute limit.
-      ({ labels, next } = await labelSpeakers(rec.segments, rec.context, await resolveModels(settings.model), {
+      ({ labels, next } = await labelSpeakers(rec.segments, rec.context, [MODEL], {
         from,
         deadline: started + 180_000,
       }));

@@ -7,7 +7,7 @@ Upload a call recording, pick the sales and communication books to judge it by, 
 | Step | Service | Cost |
 |---|---|---|
 | Speech → text | Groq, Whisper large-v3 | Free tier |
-| Analysis | OpenRouter, free models only (picks the best one, with fallbacks) | Free |
+| Analysis | Claude Sonnet 5.5 through OpenRouter (the only model the app uses) | About $0.17 per 1-hour call |
 | Audio files | Vercel Blob | Free on the Hobby plan |
 | Transcripts and reports | Upstash Redis (through Vercel) | Free tier |
 | Hosting | Vercel | Free on the Hobby plan |
@@ -25,9 +25,9 @@ Built for someone with high standards:
 
 ## Setup (about 15 minutes, one time)
 
-### 1. Get two free API keys
+### 1. Get two API keys
 1. **OpenRouter**: sign up at https://openrouter.ai, then go to **Keys → Create key**.
-   *Tip:* a free account allows a limited number of free-model requests per day. Adding a one-time $10 credit raises that limit a lot, and free models still cost $0.
+   Add credit under **Settings → Credits** ($10 covers roughly 50 one-hour calls).
 2. **Groq**: sign up at https://console.groq.com, then go to **API Keys → Create**.
 
 ### 2. Put the app on Vercel
@@ -54,7 +54,7 @@ Log in when it asks and accept the defaults. This creates the project and a firs
 | `OPENROUTER_API_KEY` | from step 1 |
 | `GROQ_API_KEY` | from step 1 |
 
-Optional: `OPENROUTER_MODEL` (pin a model) and `GROQ_MODEL` (`whisper-large-v3-turbo` is faster).
+Optional: `GROQ_MODEL` (`whisper-large-v3-turbo` is faster).
 
 ### 5. Deploy for real
 
@@ -97,8 +97,7 @@ Then open http://localhost:3000. Without the cloud variables it saves to a local
 - **Very long calls.** Groq's free plan transcribes about 2 hours of audio per hour. Past that, the app pauses with a countdown and carries on by itself; keep the tab open. If something fails, retry continues from the last finished piece.
 - **Speakers.** Whisper doesn't know who is talking, so the AI guesses YOU and THEM. Open **Transcript** on a call, click a label to fix it, then re-run the analysis.
 - **Re-analysing** a call with other books reuses the stored transcript, so it's quick.
-- **Paid models (optional).** In **Settings → Analysis model**, pick a paid model (recommended ones show the estimated cost per 1-hour call, e.g. a few cents). Add credit at openrouter.ai/settings/credits first. Each report shows what its analysis actually cost. If a paid model is down, the app falls back to another paid model, never silently to a free one.
-- **Free models** are sometimes busy. The app retries and falls back automatically. If an analysis still fails, press retry. Nothing that already finished is lost.
+- **One AI model.** Every analysis and speaker detection uses Claude Sonnet 5.5; there is no model choice and no fallback to another model. Settings shows the estimated cost and your remaining OpenRouter credit, and each report shows what its analysis actually cost. If Claude is briefly overloaded, the app retries; if it still fails, press retry. Nothing that already finished is lost.
 - **Privacy.** Audio files have long, unguessable URLs in Vercel Blob. Reports and transcripts can only be reached after logging in. Deleting a call deletes its audio and reports.
 - **Books.** The library has 15 well-known titles. Each one is a playbook in `lib/books.ts`: the book's core idea, its vocabulary, and its named techniques, each with what it sounds like done well and done badly. The report grades every technique (applied, partly, missed or no chance) with the moment in the call and the line the book would have you say. You can also type any other book title; the AI then uses its own knowledge of that book.
 - **Filler words** are counted in English, French and Dutch.

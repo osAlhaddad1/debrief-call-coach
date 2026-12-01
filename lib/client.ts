@@ -15,7 +15,7 @@ export async function api<T = any>(url: string, opts: { method?: string; body?: 
     throw new Error(
       data.error ||
         (res.status === 504
-          ? 'The server ran out of time (5-minute limit). Free models vary in speed, so press retry. Finished steps are kept.'
+          ? 'The server ran out of time (5-minute limit). Press retry. Finished steps are kept.'
           : `Request failed (${res.status})`),
     );
   return data as T;
