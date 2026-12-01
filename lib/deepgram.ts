@@ -49,7 +49,19 @@ export function wordsFrom(data: any): SttWord[] {
       speaker: speakerOf(w),
     }))
     .filter((w: SttWord) => Number.isFinite(w.start) && w.word);
-  if (words.length) return words;
+  if (words.length) {
+    // Word lists can come without punctuation or capitals while the segment text has them.
+    // When a segment's text has exactly as many tokens as its words, use those tokens.
+    for (const s of segs) {
+      const tokens = String(s?.text || '').trim().split(/\s+/).filter(Boolean);
+      const start = num(s?.start);
+      const end = num(s?.end);
+      if (!tokens.length || !Number.isFinite(start) || !Number.isFinite(end)) continue;
+      const inSeg = words.filter((w) => w.start >= start - 0.02 && w.start <= end + 0.02);
+      if (inSeg.length === tokens.length) inSeg.forEach((w, i) => (w.word = tokens[i]));
+    }
+    return words;
+  }
 
   const fromSegs = segs.flatMap((s) => {
     const text = String(s?.text || '').trim();
